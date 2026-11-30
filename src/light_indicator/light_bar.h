@@ -1,12 +1,12 @@
 #pragma once
 #include <Arduino.h>
 
-// The four-segment start light. Call lightBarUpdate() from loop(); nothing here
+// The four-ring start light. Call lightBarUpdate() from loop(); nothing here
 // blocks except lightBarSelfTest().
 
 void lightBarBegin();
 
-// Lights each segment in turn, then clears. Blocking, for boot only.
+// Lights each ring in turn, then clears. Blocking, for boot only.
 void lightBarSelfTest();
 
 // Starts the red -> yellow -> yellow -> green sequence. Restarts it if running.

@@ -10,7 +10,7 @@ Firmware for a two-gate BMX start system. Each gate has two devices.
 ```
 foot switch ──► gate controller ──► MOSFET ──► magnetic switch (gate)
 volume +/-  ──►       │         ──► I2S DAC ──► amplifier ──► speaker
-other gate ◄─RS-485─►─┤         ──ESP-NOW──► light indicator ──► LED strip
+other gate ◄─RS-485─►─┤         ──ESP-NOW──► light indicator ──► 4 LED rings
 battery     ─────────►─┘         ──► 3 status LEDs
 ```
 
@@ -24,6 +24,7 @@ assets/                 source audio (MP3)
 data/                   audio as flashed to the controller (WAV)
 tools/convert_audio.sh  rebuilds data/ from assets/
 docs/                   wiring diagrams (PNG, with editable SVG)
+docs/images/            reference photos of the modules
 ```
 
 ## Build and flash
@@ -87,7 +88,13 @@ connections; every module also needs its own power and ground.
 
 #### Logic level converter
 
-Connect LV to 3.3 V, HV to 5 V and both GND pins to the common ground.
+Both devices use this 4-channel board:
+
+<img src="docs/images/logic-level-converter.png" alt="4-channel logic level converter, HV pins on top and LV pins on the bottom" width="300">
+
+In the wiring diagrams it is turned so the LV pins are on the left and the HV
+pins on the right. Connect LV to 3.3 V, HV to 5 V and both GND pins to the
+common ground. On the gate controller the channels are:
 
 | Channel | 3.3 V side | 5 V side | Direction |
 |---|---|---|---|
@@ -100,13 +107,25 @@ Connect LV to 3.3 V, HV to 5 V and both GND pins to the common ground.
   ESP32-C3.
 - The DAC and MOSFET are connected directly. Check that your MOSFET module
   switches fully from a 3.3 V signal.
-- **LED data may not work through channel 1.** The common 4-channel boards use
-  BSS138 transistors with pull-up resistors. Their rising edges can be too slow
-  for the 800 kHz LED signal. If the status LEDs flicker or show wrong colors,
-  drive them through a 74AHCT125 buffer instead.
-- The same boards pull idle lines HIGH. If you use channel 4, RS-485 transmit
+- **Check the LED data channel.** See [LED data through the
+  converter](#led-data-through-the-converter).
+- The board pulls idle lines HIGH. If you use channel 4, RS-485 transmit
   may be enabled while the ESP32-C3 boots, which can disturb the other gate.
   A module with automatic direction control avoids this.
+
+#### LED data through the converter
+
+This applies to the status LEDs and to the light indicator rings. The board in
+the photo has 10k pull-up resistors (marked 103) and small transistors marked J1,
+typically BSS138. The 5 V side rises only as fast as the pull-up can charge the
+line, which is marginal for the 800 kHz LED signal.
+
+1. Add a **2.2k resistor from HV1 to 5 V**, as drawn in both diagrams. It makes
+   the rising edge faster. Keep the data wire short.
+2. If LEDs still flicker, stay dark or show wrong colors, replace this channel
+   with a **74AHCT125** buffer powered from 5 V.
+
+Neither option has been tested on this hardware.
 
 #### Status LEDs
 
@@ -126,7 +145,7 @@ voltage your LED module is rated for (the diagram assumes a 5 V module).
 
 On LED 3, the foot switch works only when this controller is master (green or
 yellow). LED 2 shows that the light indicator's radio receives packets. It
-cannot tell whether the LED strip works.
+cannot tell whether the LED rings work.
 
 #### Battery monitor
 
@@ -170,20 +189,51 @@ join all grounds.
 
 ### Light indicator
 
-![Light indicator wiring on the ESP-01](docs/light-indicator-wiring.png)
+![Light indicator wiring: ESP-01, logic level converter and four LED rings](docs/light-indicator-wiring.png)
 
-Pin positions in this diagram are not the physical header layout
-([SVG](docs/light-indicator-wiring.svg)).
+The ESP-01 is drawn from the component side with the antenna to the left
+([SVG](docs/light-indicator-wiring.svg)). It is a drawing, not a photo; its
+header follows this pinout:
 
-| Signal | Pin | Wiring |
+![ESP-01 pinout by mischianti.org](docs/images/esp01-pinout-mischianti.png)
+
+*ESP-01 pinout by [mischianti.org](https://www.mischianti.org), licensed CC
+BY-NC-ND and shown unmodified.*
+
+| ESP-01 pin | Wiring |
+|---|---|
+| 3V3 | 3.3 V regulator, 500 mA or more |
+| GND | common ground |
+| GPIO2 | LED data, to level converter LV1; no pull-down |
+| EN (CH_PD), RST, GPIO0 | each 10k pull-up to 3.3 V |
+| TX (GPIO1), RX (GPIO3) | 3.3 V USB serial adapter, for flashing and the log |
+
+To flash, hold GPIO0 to GND while powering up.
+
+| Level converter pin | Wiring |
+|---|---|
+| LV | 3.3 V from the regulator |
+| HV | 5 V supply |
+| GND (both) | common ground |
+| LV1 | ESP-01 GPIO2 |
+| HV1 | 2.2k to 5 V, then 330 Ω in series to ring 1 DIN |
+
+Channels 2 to 4 are not used.
+
+**LED rings.** Four WS2818 12-bit rings, 48 LEDs in total. Chain DOUT of each
+ring to DIN of the next:
+
+| Ring | Color | LEDs |
 |---|---|---|
-| LED data | GPIO2 | 330 Ω in series, no pull-down; add a 74AHCT125 if the strip flickers |
-| CH_PD, RST, GPIO0 | | 10k pull-up to 3.3 V |
-| Power | VCC | 3.3 V regulator, 500 mA or more |
-| Flashing and log | TX, RX | 3.3 V USB serial adapter; hold GPIO0 to GND at power-up to flash |
+| 1 | red | 0–11 |
+| 2 | yellow | 12–23 |
+| 3 | yellow | 24–35 |
+| 4 | green | 36–47 |
 
-The 64-LED strip takes 5 V directly (3 A or more) with a 1000 µF capacitor, and
-shares ground with the ESP-01.
+Connect each ring's 5V and GND to the supply (3 A or more), with a 1000 µF
+capacitor close to ring 1. The wiring assumes **5 V rings**. Check the rating of
+yours before applying power. If red and green are swapped, change `LED_ORDER` in
+`src/light_indicator/config.h`.
 
 ## How it works
 
@@ -252,7 +302,8 @@ Run with no rider on the gate.
 - [ ] Battery voltage is calibrated against a multimeter
 - [ ] LED 2 turns red when the light indicator is off, green when it is back
 - [ ] LED 3 turns yellow on the master when RS-485 is unplugged
-- [ ] Each controller triggers its own light, in the right segment order
+- [ ] Each controller triggers its own light: red, yellow, yellow, green rings
+- [ ] All 48 ring LEDs show the correct color, with no flicker over many runs
 - [ ] Both gates drop together; check with slow-motion video
 - [ ] With both powered up together, only gate 1 ends up master
 - [ ] Unplugging and replugging RS-485 recovers to one master

@@ -7,7 +7,7 @@
 
 // Light indicator, ESP-01.
 //
-//   gate controller --ESP-NOW--> ESP-01 --> 4-segment LED strip
+//   gate controller --ESP-NOW--> ESP-01 --> level converter --> 4 LED rings
 
 static volatile bool goReceived = false;
 
