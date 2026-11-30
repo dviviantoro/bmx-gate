@@ -6,12 +6,15 @@
 #include <gate_protocol.h>
 #include "config.h"
 #include "audio.h"
+#include "battery.h"
+#include "status_led.h"
 
 // Gate controller, ESP32-C3.
 //
 //   foot switch --> ESP32-C3 --> MOSFET --> magnetic switch (the gate)
 //   volume +/-  -->    |    --> I2S DAC --> amplifier --> speaker
-//   RS-485 <-----------+    --> ESP-NOW --> light indicator
+//   RS-485 <---------->|    --> ESP-NOW --> light indicator
+//   battery (ADC) ---->+    --> 3 x WS2818 status LEDs
 //
 // Two gates share an RS-485 bus. A controller that hears nothing for ROLE_TIMEOUT_MS
 // becomes master. If both end up master, gate 2 steps down. Only the master reads
@@ -33,6 +36,16 @@ static uint32_t randomDelayMs = 0;
 static uint32_t lastHeardMs = 0;
 static uint32_t lastHeartbeatMs = 0;
 static bool     audioOk = false;
+static bool     startRequested = false;
+static bool     peerSeen = false;
+static uint32_t lastPeerMs = 0;
+static uint32_t lastPingMs = 0;
+
+// Written by the ESP-NOW send callback, which runs in the WiFi task.
+static volatile bool     lightResultSeen = false;
+static volatile bool     lightAnswered = false;
+static volatile uint32_t lightAnsweredMs = 0;
+static volatile bool     reportGoResult = false;
 
 static uint8_t     volume = VOLUME_DEFAULT;
 static Preferences prefs;
@@ -42,7 +55,16 @@ static Preferences prefs;
 // ---------------------------------------------------------------------------
 
 static void onDataSent(const esp_now_send_info_t *, esp_now_send_status_t status) {
-    Serial.printf("[ESP-NOW] %s\n", status == ESP_NOW_SEND_SUCCESS ? "delivered" : "failed");
+    bool delivered = status == ESP_NOW_SEND_SUCCESS;
+    if (delivered) {
+        lightAnsweredMs = millis();
+        lightAnswered = true;
+    }
+    lightResultSeen = true;
+    if (reportGoResult) {
+        reportGoResult = false;
+        Serial.printf("[ESP-NOW] go %s\n", delivered ? "delivered" : "FAILED");
+    }
 }
 
 static bool initEspNow() {
@@ -66,12 +88,33 @@ static bool initEspNow() {
     return true;
 }
 
+static bool sendToLight(const char *msg, int len) {
+    return esp_now_send(LIGHT_MAC, (const uint8_t *)msg, len + 1) == ESP_OK;
+}
+
 static void sendLightGo() {
     char msg[gate::MAX_MESSAGE];
     int len = gate::formatLightGo(msg, sizeof(msg), GATE_ID);
-    if (esp_now_send(LIGHT_MAC, (const uint8_t *)msg, len + 1) != ESP_OK) {
-        Serial.println("[ESP-NOW] send error");
-    }
+    reportGoResult = true;
+    if (!sendToLight(msg, len)) Serial.println("[ESP-NOW] send error");
+}
+
+static void pingLight(uint32_t now) {
+    if (now - lastPingMs < LIGHT_PING_MS) return;
+    // Keep the radio free just before "go".
+    if (phase == Phase::Wait && now - phaseStartMs + PING_GUARD_MS >= randomDelayMs) return;
+    lastPingMs = now;
+
+    char msg[gate::MAX_MESSAGE];
+    int len = gate::formatLightPing(msg, sizeof(msg), GATE_ID);
+    sendToLight(msg, len);
+}
+
+static LinkState lightLink() {
+    if (!lightResultSeen) return LinkState::Unknown;
+    if (!lightAnswered) return LinkState::Lost;
+    uint32_t answeredAt = lightAnsweredMs;   // read before millis(), the callback may update it
+    return millis() - answeredAt < LIGHT_TIMEOUT_MS ? LinkState::Connected : LinkState::Lost;
 }
 
 // ---------------------------------------------------------------------------
@@ -214,6 +257,7 @@ static void promoteToMaster(uint32_t now) {
     role = Role::Master;
     lastHeartbeatMs = now;
     footSwitch.reset();
+    startRequested = false;
     Serial.println("[ROLE] no master heard, I am master now");
     if (phase == Phase::Idle) audioPlay(Clip::Master);   // never cut off a run's audio
 }
@@ -223,16 +267,28 @@ static void handleRs485(const char *line, uint32_t now) {
     gate::BusMessage type = gate::parseBusLine(line, GATE_ID, delayMs);
     if (type == gate::BusMessage::Invalid) return;
 
-    lastHeardMs = now;
+    peerSeen = true;
+    lastPeerMs = now;
+    if (type == gate::BusMessage::Reply) return;   // only shows the other gate is there
+
+    lastHeardMs = now;   // heartbeats and starts come from a master
 
     if (role == Role::Master) {
         // Two masters: gate 1 keeps the role, gate 2 steps down.
         if (GATE_ID == 2) {
             role = Role::Slave;
+            startRequested = false;
             Serial.println("[ROLE] gate 1 is also master, stepping down to slave");
         } else {
             return;
         }
+    }
+
+    if (type == gate::BusMessage::Heartbeat && audioOk) {
+        // A gate that cannot start stays quiet, so the master shows it as missing.
+        char msg[gate::MAX_MESSAGE];
+        gate::formatReply(msg, sizeof(msg), GATE_ID);
+        rs485Send(msg);
     }
 
     if (type == gate::BusMessage::Start && phase == Phase::Idle) {
@@ -243,6 +299,40 @@ static void handleRs485(const char *line, uint32_t now) {
         Serial.println("[RS485] start from the other gate");
         startRun(delayMs);
     }
+}
+
+// ---------------------------------------------------------------------------
+// Status LEDs
+// ---------------------------------------------------------------------------
+
+static GateState gateState(uint32_t now) {
+    if (!audioOk) return GateState::AudioFault;
+    if (phase != Phase::Idle) return GateState::Running;
+    bool peerPresent = peerSeen && now - lastPeerMs < PEER_TIMEOUT_MS;
+    if (role == Role::Master) {
+        return peerPresent ? GateState::MasterPaired : GateState::MasterAlone;
+    }
+    return peerPresent ? GateState::SlaveFollowing : GateState::WaitingForMaster;
+}
+
+static void updateStatus(uint32_t now) {
+    batteryUpdate(now);
+    LinkState light = lightLink();
+
+    static LinkState lastLight = LinkState::Unknown;
+    if (light != lastLight) {
+        lastLight = light;
+        Serial.printf("[ESP-NOW] light indicator %s\n",
+                      light == LinkState::Connected ? "connected" : "not answering");
+    }
+
+    static uint32_t lastLogMs = 0;
+    if (now - lastLogMs >= 30000) {
+        lastLogMs = now;
+        Serial.printf("[BATTERY] %.2f V\n", batteryVolts());
+    }
+
+    statusLedUpdate({batteryLevel(), light, gateState(now)}, now);
 }
 
 // ---------------------------------------------------------------------------
@@ -299,6 +389,10 @@ void setup() {
     Serial.setTxTimeoutMs(0);   // never let logging stall timing when no PC is reading
 #endif
 
+    statusLedBegin();
+    statusLedSelfTest();
+    batteryBegin();
+
     pinMode(FOOT_PIN, INPUT);
     volUp.begin();
     volDown.begin();
@@ -342,8 +436,13 @@ void loop() {
             gate::formatHeartbeat(msg, sizeof(msg), GATE_ID);
             rs485Send(msg);
         }
-        if (footSwitch.triggered(now, phase == Phase::Idle)) {
+        if (footSwitch.triggered(now, phase == Phase::Idle && !startRequested)) {
             Serial.println("[FOOT] pressed");
+            startRequested = true;
+        }
+        // Do not talk over the reply to the last heartbeat.
+        if (startRequested && now - lastHeartbeatMs >= BUS_QUIET_MS) {
+            startRequested = false;
             startAsMaster();
         }
     }
@@ -352,5 +451,7 @@ void loop() {
     if (volDown.pressed(now)) changeVolume(-1);
 
     updateRun(now);
+    pingLight(now);
+    updateStatus(now);
     delay(1);
 }

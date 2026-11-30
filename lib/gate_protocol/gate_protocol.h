@@ -2,9 +2,11 @@
 // Messages shared by the gate controller and the light indicator.
 // Plain C++ with no Arduino dependency, so both firmwares use the same code.
 //
-//   ESP-NOW  controller -> light       "<name>,1,"
+//   ESP-NOW  controller -> light       "<name>,1,"             go
+//   ESP-NOW  controller -> light       "<name>,0,"             link check, no action
 //   RS-485   master     -> slave       "<name>,you_are_slave,"   heartbeat
 //   RS-485   master     -> slave       "<name>,<delay ms>,"      start a run
+//   RS-485   slave      -> master      "<name>,ack,"             answers a heartbeat
 
 #include <stddef.h>
 #include <stdint.h>
@@ -29,8 +31,17 @@ inline int formatLightGo(char *out, size_t cap, int gateId) {
     return snprintf(out, cap, "%s,1,", name(gateId));
 }
 
+// The radio acknowledges delivery by itself, so the light ignores this packet.
+inline int formatLightPing(char *out, size_t cap, int gateId) {
+    return snprintf(out, cap, "%s,0,", name(gateId));
+}
+
 inline int formatHeartbeat(char *out, size_t cap, int gateId) {
     return snprintf(out, cap, "%s,you_are_slave,", name(gateId));
+}
+
+inline int formatReply(char *out, size_t cap, int gateId) {
+    return snprintf(out, cap, "%s,ack,", name(gateId));
 }
 
 inline int formatStart(char *out, size_t cap, int gateId, uint32_t delayMs) {
@@ -44,7 +55,7 @@ inline bool isLightGo(const uint8_t *data, size_t len, int gateId) {
     return len >= (size_t)n && memcmp(data, expected, n) == 0;
 }
 
-enum class BusMessage : uint8_t { Invalid, Heartbeat, Start };
+enum class BusMessage : uint8_t { Invalid, Heartbeat, Start, Reply };
 
 // Parses one RS-485 line. Only lines from the other gate are accepted, which also
 // drops our own echo and most line noise. `delayMs` is set only for Start.
@@ -55,6 +66,7 @@ inline BusMessage parseBusLine(const char *line, int myGateId, uint32_t &delayMs
 
     const char *field = line + peerLen + 1;
     if (strcmp(field, "you_are_slave,") == 0) return BusMessage::Heartbeat;
+    if (strcmp(field, "ack,") == 0) return BusMessage::Reply;
 
     if (*field < '0' || *field > '9') return BusMessage::Invalid;
     char *end = nullptr;

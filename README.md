@@ -10,7 +10,8 @@ Firmware for a two-gate BMX start system. Each gate has two devices.
 ```
 foot switch ──► gate controller ──► MOSFET ──► magnetic switch (gate)
 volume +/-  ──►       │         ──► I2S DAC ──► amplifier ──► speaker
-other gate ◄─RS-485─►─┘         ──ESP-NOW──► light indicator ──► LED strip
+other gate ◄─RS-485─►─┤         ──ESP-NOW──► light indicator ──► LED strip
+battery     ─────────►─┘         ──► 3 status LEDs
 ```
 
 ## Layout
@@ -22,7 +23,7 @@ lib/gate_protocol/      messages shared by both devices
 assets/                 source audio (MP3)
 data/                   audio as flashed to the controller (WAV)
 tools/convert_audio.sh  rebuilds data/ from assets/
-docs/                   wiring diagram
+docs/                   wiring diagrams (PNG, with editable SVG)
 ```
 
 ## Build and flash
@@ -64,24 +65,86 @@ run `-t uploadfs` on each controller.
 
 ### Gate controller
 
-![Gate controller wiring on the ESP32-C3 Super Mini](docs/gate-controller-wiring.svg)
+![Gate controller wiring on the ESP32-C3 Super Mini](docs/gate-controller-wiring.png)
 
-Pin positions follow the
-[Random Nerd Tutorials ESP32-C3 Super Mini guide](https://randomnerdtutorials.com/getting-started-esp32-c3-super-mini/).
-The layout can differ between manufacturers, so check the labels printed on your
-board. The diagram shows signals and the board's own power pins. Connect power
-and ground to every module as well.
+The board is shown from the **component side**, with USB-C at the top
+([SVG](docs/gate-controller-wiring.svg)). Manufacturers vary, so check each pin
+against the labels on your board. The diagram shows signals and the main power
+connections; every module also needs its own power and ground.
 
 | Signal | Pin | Wiring |
 |---|---|---|
+| Battery voltage | GPIO0 | divider from the switched 12 V: 100k on top, 20k to GND, 100 nF across the 20k |
+| RS-485 DI | GPIO1 | through level converter channel 2 |
+| Volume up | GPIO2 | button to GND, 10k pull-up to 3.3 V |
 | Foot switch | GPIO3 | HIGH = pressed, external 10k pull-down |
-| MOSFET gate | GPIO4 | HIGH = gate held, LOW = gate drops; add a gate pull-down |
-| Volume up | GPIO2 | button to GND, 10k pull-up |
-| Volume down | GPIO8 | button to GND, 10k pull-up |
-| RS-485 RO / DI | GPIO0 / GPIO1 | for a module without auto direction, enable `DE_485` (GPIO21) |
-| I2S BCLK / LRC / DIN | GPIO5 / GPIO6 / GPIO10 | to the DAC |
+| MOSFET gate | GPIO4 | direct; HIGH = gate held, LOW = gate drops; add a gate pull-down |
+| I2S BCLK / LRC / DIN | GPIO5 / GPIO6 / GPIO10 | direct to the DAC |
+| Status LED data | GPIO7 | through level converter channel 1 |
+| Volume down | GPIO8 | button to GND, 10k pull-up to 3.3 V |
+| RS-485 RO | GPIO20 | through level converter channel 3 |
+| RS-485 DE + RE (optional) | GPIO21 | through level converter channel 4; enable `DE_485` in `config.h` |
 
-Board notes:
+#### Logic level converter
+
+Connect LV to 3.3 V, HV to 5 V and both GND pins to the common ground.
+
+| Channel | 3.3 V side | 5 V side | Direction |
+|---|---|---|---|
+| 1 | GPIO7 | status LED DIN | to 5 V |
+| 2 | GPIO1 | RS-485 DI | to 5 V |
+| 3 | GPIO20 | RS-485 RO | to 3.3 V |
+| 4 | GPIO21 | RS-485 DE + RE | to 5 V |
+
+- This assumes a **5 V RS-485 module**. Channel 3 keeps its 5 V output off the
+  ESP32-C3.
+- The DAC and MOSFET are connected directly. Check that your MOSFET module
+  switches fully from a 3.3 V signal.
+- **LED data may not work through channel 1.** The common 4-channel boards use
+  BSS138 transistors with pull-up resistors. Their rising edges can be too slow
+  for the 800 kHz LED signal. If the status LEDs flicker or show wrong colors,
+  drive them through a 74AHCT125 buffer instead.
+- The same boards pull idle lines HIGH. If you use channel 4, RS-485 transmit
+  may be enabled while the ESP32-C3 boots, which can disturb the other gate.
+  A module with automatic direction control avoids this.
+
+#### Status LEDs
+
+Three WS2818 LEDs. At boot all three show red, green, then blue. If red and
+green are swapped, change `STATUS_LED_ORDER` in `config.h`. Power them at the
+voltage your LED module is rated for (the diagram assumes a 5 V module).
+
+| Color | LED 1: battery | LED 2: light indicator | LED 3: gate |
+|---|---|---|---|
+| Green | 11.4 V or more | answering | master, other gate answering |
+| Blue | | | slave, following the master |
+| Yellow | 10.8 V or more | | master, other gate **not** heard |
+| Red | 10.2 V or more | **not** answering | |
+| Blinking red | below 10.2 V | | audio fault, starts disabled |
+| White | | | start in progress |
+| Purple | no reading (below 5 V) | not checked yet | waiting for a master |
+
+On LED 3, the foot switch works only when this controller is master (green or
+yellow). LED 2 shows that the light indicator's radio receives packets. It
+cannot tell whether the LED strip works.
+
+#### Battery monitor
+
+The default thresholds suit a **3S lithium-ion pack** (12.6 V full). Change
+`BAT_*_V` in `config.h` for lead-acid or other batteries. They are approximate,
+because voltage sags under load and rises while charging.
+
+To calibrate (no rider on the gate):
+
+1. Disconnect the stepdown output from the board's 5V pin. Leave the battery
+   divider and the grounds connected.
+2. Connect the board's USB-C to the computer and open the serial monitor.
+3. Compare the `[BATTERY]` voltage (logged every 30 s) with a multimeter on the
+   switched 12 V.
+4. Set `BAT_CALIBRATION` in `config.h` to its current value × multimeter volts ÷
+   logged volts, then flash again.
+
+#### Board notes
 
 - **Strapping pins.** GPIO2, GPIO8 and GPIO9 affect how the board boots. Do not
   hold a volume button while powering up or resetting.
@@ -92,6 +155,8 @@ Board notes:
   hold BOOT, press and release RESET, then release BOOT.
 - **GPIO21** is also the default UART TX pin and may toggle during boot. Check
   this if you use it for `DE_485`.
+- Board behavior is from the
+  [Random Nerd Tutorials ESP32-C3 Super Mini guide](https://randomnerdtutorials.com/getting-started-esp32-c3-super-mini/).
 - **Build profile.** `platformio.ini` uses the `lolin_c3_mini` board profile.
 
 > **Do not connect USB-C while the 5V pin is powered from the stepdown.** Turn
@@ -105,11 +170,17 @@ join all grounds.
 
 ### Light indicator
 
+![Light indicator wiring on the ESP-01](docs/light-indicator-wiring.png)
+
+Pin positions in this diagram are not the physical header layout
+([SVG](docs/light-indicator-wiring.svg)).
+
 | Signal | Pin | Wiring |
 |---|---|---|
-| LED data | GPIO2 | 330 Ω in series, no pull-down |
+| LED data | GPIO2 | 330 Ω in series, no pull-down; add a 74AHCT125 if the strip flickers |
 | CH_PD, RST, GPIO0 | | 10k pull-up to 3.3 V |
 | Power | VCC | 3.3 V regulator, 500 mA or more |
+| Flashing and log | TX, RX | 3.3 V USB serial adapter; hold GPIO0 to GND at power-up to flash |
 
 The 64-LED strip takes 5 V directly (3 A or more) with a 1000 µF capacitor, and
 shares ground with the ESP-01.
@@ -144,8 +215,10 @@ becomes master, so in a two-gate setup the other gate can still run on its own.
 | Link | Message | Meaning |
 |---|---|---|
 | ESP-NOW, channel 1 | `bmx_gate_N,1,` | run the light sequence |
+| ESP-NOW, channel 1 | `bmx_gate_N,0,` | link check every 1 s, no action |
 | RS-485, 115200 8N1 | `bmx_gate_N,you_are_slave,` | master heartbeat, every 1 s |
 | RS-485, 115200 8N1 | `bmx_gate_N,<ms>,` | start a run with this delay |
+| RS-485, 115200 8N1 | `bmx_gate_N,ack,` | slave's answer to a heartbeat; not sent if its audio failed |
 
 ## Safety and known limits
 
@@ -157,15 +230,16 @@ Read these before putting riders on the gate.
   mechanical lock. This firmware has no loop watchdog, because with this wiring a
   watchdog reset would itself drop the gate.
 - **No abort.** Once started, a run cannot be cancelled from a button.
-- **No retry or confirmation on the light.** If the ESP-NOW packet is lost, the
-  gate still drops and the light stays dark.
+- **No retry on the light.** If the "go" packet is lost, the gate still drops and
+  the light stays dark. LED 2 shows the link state but does not block a start.
 - **RS-485 messages have no checksum.** Format, sender and delay range are
   checked.
-- **A run does not confirm the other gate.** If the cable is broken, each
-  controller becomes master and the gates start independently.
+- **A run does not need the other gate.** If the cable is broken, each
+  controller becomes master (LED 3 yellow) and the gates start independently.
 - **ESP-NOW is not encrypted or authenticated.** Anyone nearby with an ESP board
   could trigger the light. They cannot trigger the gate this way.
-- **No battery monitoring.**
+- **A low battery does not block starts.** LED 1 only warns. A battery that runs
+  flat drops the gate.
 
 ## Checklist before use
 
@@ -174,6 +248,10 @@ Run with no rider on the gate.
 - [ ] MOSFET polarity is correct: gate held after boot, drops on "go"
 - [ ] What the gate does on power-up, power loss and reset is acceptable
 - [ ] All three sounds play, and volume buttons work
+- [ ] Status LEDs show the right colors, with no flicker
+- [ ] Battery voltage is calibrated against a multimeter
+- [ ] LED 2 turns red when the light indicator is off, green when it is back
+- [ ] LED 3 turns yellow on the master when RS-485 is unplugged
 - [ ] Each controller triggers its own light, in the right segment order
 - [ ] Both gates drop together; check with slow-motion video
 - [ ] With both powered up together, only gate 1 ends up master
