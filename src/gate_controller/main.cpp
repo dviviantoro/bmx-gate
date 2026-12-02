@@ -6,7 +6,8 @@
 #include <gate_protocol.h>
 #include "config.h"
 #include "audio.h"
-#include "battery.h"
+#include <battery_monitor.h>
+#include <debounced_button.h>
 #include "status_led.h"
 
 // Gate controller, ESP32-C3.
@@ -47,6 +48,7 @@ static volatile bool     lightAnswered = false;
 static volatile uint32_t lightAnsweredMs = 0;
 static volatile bool     reportGoResult = false;
 
+static BatteryMonitor battery;
 static uint8_t     volume = VOLUME_DEFAULT;
 static Preferences prefs;
 
@@ -316,7 +318,7 @@ static GateState gateState(uint32_t now) {
 }
 
 static void updateStatus(uint32_t now) {
-    batteryUpdate(now);
+    battery.update(now);
     LinkState light = lightLink();
 
     static LinkState lastLight = LinkState::Unknown;
@@ -329,44 +331,18 @@ static void updateStatus(uint32_t now) {
     static uint32_t lastLogMs = 0;
     if (now - lastLogMs >= 30000) {
         lastLogMs = now;
-        Serial.printf("[BATTERY] %.2f V\n", batteryVolts());
+        Serial.printf("[BATTERY] %.2f V\n", battery.volts());
     }
 
-    statusLedUpdate({batteryLevel(), light, gateState(now)}, now);
+    statusLedUpdate({battery.level(), light, gateState(now)}, now);
 }
 
 // ---------------------------------------------------------------------------
 // Volume buttons
 // ---------------------------------------------------------------------------
 
-struct Button {
-    uint8_t  pin;
-    bool     state = false;      // debounced, true = pressed
-    bool     raw = false;
-    uint32_t changedAt = 0;
-
-    void begin() {
-        pinMode(pin, INPUT_PULLUP);
-        raw = state = (digitalRead(pin) == LOW);
-    }
-
-    // True once per press, after the contact has been steady for BUTTON_DEBOUNCE_MS.
-    bool pressed(uint32_t now) {
-        bool reading = (digitalRead(pin) == LOW);
-        if (reading != raw) {
-            raw = reading;
-            changedAt = now;
-        }
-        if (raw != state && now - changedAt >= BUTTON_DEBOUNCE_MS) {
-            state = raw;
-            return state;
-        }
-        return false;
-    }
-};
-
-static Button volUp{VOL_UP_PIN};
-static Button volDown{VOL_DOWN_PIN};
+static DebouncedButton volUp(VOL_UP_PIN, BUTTON_DEBOUNCE_MS);
+static DebouncedButton volDown(VOL_DOWN_PIN, BUTTON_DEBOUNCE_MS);
 
 static void changeVolume(int step) {
     int next = constrain((int)volume + step, 0, VOLUME_MAX);
@@ -391,7 +367,11 @@ void setup() {
 
     statusLedBegin();
     statusLedSelfTest();
-    batteryBegin();
+    const BatteryConfig batteryConfig = {
+        BAT_ADC_PIN, BAT_DIVIDER_RATIO, BAT_CALIBRATION,
+        {BAT_GOOD_V, BAT_MEDIUM_V, BAT_LOW_V, BAT_HYSTERESIS_V, BAT_PRESENT_V},
+    };
+    battery.begin(batteryConfig);
 
     pinMode(FOOT_PIN, INPUT);
     volUp.begin();

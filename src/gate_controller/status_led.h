@@ -1,10 +1,9 @@
 #pragma once
 #include <Arduino.h>
-#include "battery.h"
+#include <battery_level.h>
+#include <indicator_leds.h>
 
 // Three WS2818 LEDs. README.md has the color table.
-
-enum class LinkState : uint8_t { Unknown, Connected, Lost };
 
 enum class GateState : uint8_t {
     AudioFault,        // starts disabled

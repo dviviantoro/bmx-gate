@@ -6,6 +6,11 @@ Firmware for a two-gate BMX start system. Each gate has two devices.
 |---|---|---|
 | Gate controller | ESP32-C3 Super Mini | `src/gate_controller/` |
 | Light indicator | ESP-01 (ESP8266) | `src/light_indicator/` |
+| Countdown timer | ESP32-C3 Super Mini | `src/countdown_timer/` |
+| Check point | ESP32-C3 Super Mini | `src/check_point/` |
+
+The gate controller and light indicator start riders. The countdown timer and two
+check points time them: [Timing system](#timing-system).
 
 ```
 foot switch ──► gate controller ──► MOSFET ──► magnetic switch (gate)
@@ -19,10 +24,16 @@ battery     ─────────►─┘         ──► 3 status LEDs
 ```
 src/gate_controller/    controller firmware, settings in config.h
 src/light_indicator/    light firmware, settings in config.h
-lib/gate_protocol/      messages shared by both devices
+src/countdown_timer/    timer firmware, settings in config.h
+src/check_point/        check point firmware, settings in config.h
+lib/gate_protocol/      gate controller and light messages
+lib/timing_core/        check point messages, timer state machine, crossing detector
+lib/device_status/      battery monitor, status LEDs and buttons used by the ESP32-C3 devices
+lib/tm1637_display/     driver for the 4-digit 7-segment display
 assets/                 source audio (MP3)
 data/                   audio as flashed to the controller (WAV)
 tools/convert_audio.sh  rebuilds data/ from assets/
+tools/run_host_tests.sh checks the hardware-free logic on a computer
 docs/                   wiring diagrams (PNG, with editable SVG)
 docs/images/            reference photos of the modules
 ```
@@ -37,6 +48,14 @@ environment. The number is the gate it belongs to.
 | Gate controller | `gate_controller_1` | `gate_controller_2` |
 | Light indicator | `light_indicator_1` | `light_indicator_2` |
 
+The timing devices have one timer and two check points (1 starts, 2 stops):
+
+| Device | Environment |
+|---|---|
+| Countdown timer | `countdown_timer` |
+| Check point 1, start | `check_point_1` |
+| Check point 2, stop | `check_point_2` |
+
 ```sh
 pio run                                        # build all four
 
@@ -44,6 +63,9 @@ pio run -e gate_controller_1 -t uploadfs       # audio, once per controller
 pio run -e gate_controller_1 -t upload         # firmware
 
 pio run -e light_indicator_1 -t upload
+pio run -e countdown_timer -t upload
+pio run -e check_point_1 -t upload
+./tools/run_host_tests.sh                      # logic checks, no hardware needed
 pio device monitor -e gate_controller_1        # serial log, 115200 baud
 ```
 
@@ -235,6 +257,45 @@ capacitor close to ring 1. The wiring assumes **5 V rings**. Check the rating of
 yours before applying power. If red and green are swapped, change `LED_ORDER` in
 `src/light_indicator/config.h`.
 
+### Countdown timer
+
+Wiring diagram: not drawn yet.
+
+| Signal | Pin | Wiring |
+|---|---|---|
+| Reset button | GPIO0 | between the pin and GND |
+| Mode button | GPIO1 | between the pin and GND |
+| Time + button | GPIO3 | between the pin and GND |
+| Time − button | GPIO4 | between the pin and GND |
+| Status LED data | GPIO5 | through the level converter, as on the gate controller |
+| Display CLK | GPIO6 | TM1637 module CLK |
+| Display DIO | GPIO7 | TM1637 module DIO |
+
+The buttons use the internal pull-ups. Power the **display module from 3.3 V**,
+so its pull-ups match the ESP32-C3's 3.3 V pins. The three WS2818 LEDs and the
+board's 5V pin come from 5 V, with the same level converter channel and 2.2k
+pull-up as in [LED data through the
+converter](#led-data-through-the-converter). The pins are a proposal; check them
+against your board before wiring.
+
+### Check point
+
+Wiring diagram: not drawn yet.
+
+| Signal | Pin | Wiring |
+|---|---|---|
+| Battery voltage | GPIO0 | divider from the battery: 100k on top, 20k to GND, 100 nF across the 20k |
+| Distance button | GPIO3 | between the pin and GND |
+| Status LED data | GPIO5 | through the level converter, as on the gate controller |
+| Sensor SDA | GPIO6 | VL53L1X SDA |
+| Sensor SCL | GPIO7 | VL53L1X SCL |
+
+Power the **VL53L1X from 3.3 V**. Most breakout boards have their own I2C
+pull-ups; if yours does not, add 4.7k pull-ups on SDA and SCL to 3.3 V. The
+default I2C pins (GPIO8, GPIO9) are boot strapping pins, so others are used.
+The battery divider assumes a battery of up to about 16 V (3S lithium-ion here).
+**Do not connect a higher voltage to it.**
+
 ## How it works
 
 **Roles.** A controller that hears nothing on RS-485 becomes master: gate 1 after
@@ -269,6 +330,105 @@ becomes master, so in a two-gate setup the other gate can still run on its own.
 | RS-485, 115200 8N1 | `bmx_gate_N,you_are_slave,` | master heartbeat, every 1 s |
 | RS-485, 115200 8N1 | `bmx_gate_N,<ms>,` | start a run with this delay |
 | RS-485, 115200 8N1 | `bmx_gate_N,ack,` | slave's answer to a heartbeat; not sent if its audio failed |
+
+## Timing system
+
+One countdown timer and two check points work together. Check point 1 starts the
+timer and check point 2 stops it. Each check point sends its crossings to the
+timer by ESP-NOW.
+
+```
+check point 1 ─┐
+ (VL53L1X)     ├──ESP-NOW──► countdown timer ──► 4-digit display, 3 status LEDs
+check point 2 ─┘
+```
+
+**Check point.** The sensor looks across the track. Anything closer than the set
+distance counts as a crossing. The distance is 1 to 5 m (default 3 m). The one
+button steps 1, 2, 3, 4, 5 and back to 1, and the choice is kept through power
+cycles.
+
+An object must be seen twice in a row, and the zone must then be empty for 0.3 s
+and 2 s must have passed before the next crossing counts. At power-up the
+check point arms only after the zone is clear, so something always in view cannot
+trigger it.
+
+Each crossing is sent with a sequence number and retried up to 6 times, 10 ms
+apart, until the radio confirms delivery. The timer drops repeats of the same
+number.
+
+**Countdown timer.**
+
+| Event | Result |
+|---|---|
+| Check point 1 crossed while ready | timer starts |
+| Check point 2 crossed while running | timer stops and shows the result |
+| Count-down reaches zero | shows `00:00` blinking (expired) |
+| Any other crossing | ignored, until reset |
+
+The display shows `SS:CC`, seconds and hundredths, up to 99.99 s.
+
+| Button | Ready | While running or finished |
+|---|---|---|
+| Reset | stays ready | back to ready |
+| Mode | switches between counting down from the preset (shows `dn`) and counting up (shows `UP`) | ignored |
+| Time + / Time − | changes the preset by 1 s, 1 to 99 s (hold to repeat); default 30 s | ignored |
+
+Preset and mode are kept through power cycles. When counting up, the display
+stops at 99.99 and blinks.
+
+#### Status LEDs of the timing devices
+
+Three WS2818 LEDs on each device. At boot all three show red, green, then blue.
+
+| Color | Check point LED 1: battery | Check point LED 2: sensor | Check point LED 3: timer link |
+|---|---|---|---|
+| Green | 11.4 V or more | armed, nothing inside the set distance | timer answers |
+| Yellow | 10.8 V or more | **blocked**: something stays inside the set distance, so lower it or aim elsewhere | |
+| Red | 10.2 V or more | sensor not answering | timer does **not** answer, or `TIMER_MAC` not set |
+| Blinking red | below 10.2 V | | |
+| White | | object inside the zone, or a crossing being sent | |
+| Blue, blinking | | the set distance: N blinks for N metres, after the button is pressed | |
+| Purple | no reading | starting, or waiting for the zone to clear | not checked yet |
+
+| Color | Timer LED 1: check point 1 | Timer LED 2: check point 2 | Timer LED 3: state |
+|---|---|---|---|
+| Green | heard recently | heard recently | ready |
+| Blue | | | running |
+| White | | | stopped, result shown |
+| Blinking red | | | expired |
+| Red | not heard for 3.5 s | not heard for 3.5 s | |
+| Purple | not heard yet (first 5 s) | not heard yet (first 5 s) | |
+
+The timer has no battery indicator. The check point battery thresholds are for a
+3S lithium-ion pack; change `BAT_*_V` in `config.h` for other batteries.
+
+#### Setting up a set
+
+1. Flash the timer. It prints its MAC address at boot.
+2. Put that address in `TIMER_MAC` in `src/check_point/config.h`.
+3. Flash `check_point_1` and `check_point_2`.
+4. Mount each check point so the sensor looks across the track, set the distance
+   with the button, and check LED 2 is green with nothing in front of it.
+
+Several sets can work side by side, because each check point sends only to its own
+timer's address.
+
+#### Accuracy and limits
+
+- **The accuracy is about ±0.05 s, not 0.01 s.** The display shows hundredths, but
+  the sensor reads every 33 ms and the radio adds a few milliseconds, at each
+  check point. Do not use it for official timing.
+- **5 m is beyond what the sensor is specified for.** The VL53L1X reaches about
+  4 m at best, in the dark, and far less in bright sunlight. Test the reading at
+  your real distance and light, and use a shorter distance if it is unreliable.
+- A crossing the sensor misses, such as a fast or small target, starts or stops
+  nothing. If delivery fails 6 times the crossing is lost, and the timer does not
+  tell you. Watch LED 3 on the check point and the serial log.
+- The sensor detects anything inside the set distance, including people.
+- Neither check point checks that the other is working. If check point 2 misses
+  the rider, the timer keeps running until reset or expiry.
+- Nothing here has been tested on hardware.
 
 ## Safety and known limits
 
@@ -308,3 +468,15 @@ Run with no rider on the gate.
 - [ ] With both powered up together, only gate 1 ends up master
 - [ ] Unplugging and replugging RS-485 recovers to one master
 - [ ] Repeated starts on battery, with the magnet connected, cause no resets
+
+Timing system, also without a rider:
+
+- [ ] Timer and both check points show green links, and the display reads the preset
+- [ ] A hand through check point 1 starts the timer; check point 2 stops it
+- [ ] A hand through check point 2 first, or twice through 1, does nothing
+- [ ] Reset, mode and time buttons work, and settings survive a power cycle
+- [ ] LED 2 on each check point turns white when crossed and yellow when blocked
+- [ ] The distance button blinks the right number of times, and the sensor detects
+      at that distance in your real light
+- [ ] Switching a check point off turns its timer LED red within 4 s
+- [ ] Run 100 crossings: none is missed or counted twice
