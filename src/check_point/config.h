@@ -1,17 +1,9 @@
 #pragma once
 #include <Arduino.h>
 
-// CP_ID (1 or 2) is set by the PlatformIO environment, see platformio.ini.
-// Check point 1 starts the countdown timer, check point 2 stops it.
-#if !defined(CP_ID) || (CP_ID != 1 && CP_ID != 2)
-    #error "CP_ID must be 1 or 2"
-#endif
-
-// ---------------------------------------------------------------------------
-// MAC address of the countdown timer. The timer prints it on the serial port at
-// boot. While it is all zeros the check point cannot send anything.
-// ---------------------------------------------------------------------------
-static const uint8_t TIMER_MAC[6] = {0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
+// Both check points run this same firmware. Either one starts the countdown timer
+// when it is crossed first, and the other one stops it. The countdown timer they
+// send to is paired from the serial monitor, not set here.
 
 // ---------------------------------------------------------------------------
 // Pins (ESP32-C3 Super Mini). Wiring is in README.md.

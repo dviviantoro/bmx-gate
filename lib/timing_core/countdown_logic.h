@@ -1,10 +1,13 @@
 #pragma once
 // State machine of the countdown timer, without any hardware.
 //
-//   Ready --check point 1--> Running --check point 2--> Stopped
-//                               |
-//                               +-- count-down reaches zero --> Expired
+//   Ready --first check point--> Running --the other check point--> Stopped
+//                                   |
+//                                   +-- count-down reaches zero --> Expired
 //   reset() returns to Ready from any state.
+//
+// The check points are identical: whichever is crossed first starts the timer and
+// the other one stops it, so riders can go in either direction.
 //
 // Times are in microseconds from a free-running clock chosen by the caller.
 
@@ -42,16 +45,18 @@ public:
         return true;
     }
 
-    void reset() { state_ = State::Ready; startUs_ = stopUs_ = 0; }
+    void reset() { state_ = State::Ready; startUs_ = stopUs_ = 0; startedBy_ = -1; }
 
-    // A check point was crossed at `nowUs`. Returns true if the state changed.
-    // Check point 1 starts, check point 2 stops; everything else is ignored.
-    bool onCheckpoint(int cp, int64_t nowUs) {
-        if (state_ == State::Ready && cp == 1) {
-            state_ = State::Running; startUs_ = nowUs;
+    // The check point `source` (any small number that identifies it) was crossed
+    // at `nowUs`. Returns true if the state changed. The first crossing starts the
+    // timer; the next crossing by a different check point stops it. Everything else
+    // is ignored.
+    bool onCheckpoint(int source, int64_t nowUs) {
+        if (state_ == State::Ready) {
+            state_ = State::Running; startUs_ = nowUs; startedBy_ = source;
             return true;
         }
-        if (state_ == State::Running && cp == 2) {
+        if (state_ == State::Running && source != startedBy_) {
             state_ = State::Stopped; stopUs_ = nowUs;
             return true;
         }
@@ -106,6 +111,7 @@ private:
     Mode    mode_;
     int64_t startUs_ = 0;
     int64_t stopUs_ = 0;
+    int     startedBy_ = -1;
 };
 
 }  // namespace timing

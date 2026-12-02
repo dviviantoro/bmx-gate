@@ -12,6 +12,8 @@
 #include <battery_monitor.h>
 #include <indicator_leds.h>
 #include <debounced_button.h>
+#include <node_id.h>
+#include <peer_pairing.h>
 #include "config.h"
 
 // Check point, ESP32-C3.
@@ -20,7 +22,8 @@
 //   distance button ---------->    |    --> 3 x WS2818 status LEDs
 //   battery (ADC) ------------>----+
 //
-// The sensor looks across the track. Anything closer than the set distance counts
+// Both check points run this same firmware: the countdown timer starts at whichever
+// is crossed first and stops at the other. The sensor looks across the track. Anything closer than the set distance counts
 // as a rider crossing, and the timer is told once per crossing. Each crossing is
 // sent with a sequence number and retried until the radio reports delivery.
 
@@ -32,8 +35,10 @@ static DebouncedButton distButton(DIST_BUTTON_PIN, 30);
 
 static timing::ZoneDetector zone({CONFIRM_SAMPLES, CLEAR_MS, HOLDOFF_MS, BLOCKED_MS});
 
+static PeerPairing timerPairing;
+static uint32_t    selfId = 0;
+
 static uint8_t distanceM = DISTANCE_DEFAULT_M;
-static bool    timerKnown = false;      // TIMER_MAC has been filled in
 
 // ---------------------------------------------------------------------------
 // ESP-NOW to the timer
@@ -62,6 +67,34 @@ static void onDataSent(const esp_now_send_info_t *, esp_now_send_status_t status
     txInFlight = false;
 }
 
+static bool    espNowReady = false;
+static bool    timerPeerAdded = false;
+static uint8_t timerPeerMac[6] = {};
+
+// Makes the paired countdown timer the one ESP-NOW peer. Called at boot and again
+// whenever the pairing changes.
+static void syncTimerPeer() {
+    if (!espNowReady) return;
+    if (timerPeerAdded) {
+        esp_now_del_peer(timerPeerMac);
+        timerPeerAdded = false;
+    }
+    everSent = false;
+    everAnswered = false;
+    if (!timerPairing.paired()) return;
+
+    esp_now_peer_info_t peer = {};
+    memcpy(peer.peer_addr, timerPairing.mac(), 6);
+    peer.channel = timing::ESPNOW_CHANNEL;
+    peer.encrypt = false;
+    if (esp_now_add_peer(&peer) == ESP_OK) {
+        memcpy(timerPeerMac, timerPairing.mac(), 6);
+        timerPeerAdded = true;
+    } else {
+        Serial.println("[ESP-NOW] could not add the timer as peer");
+    }
+}
+
 static bool initEspNow() {
     WiFi.mode(WIFI_STA);
     esp_wifi_set_channel(timing::ESPNOW_CHANNEL, WIFI_SECOND_CHAN_NONE);
@@ -70,24 +103,17 @@ static bool initEspNow() {
         return false;
     }
     esp_now_register_send_cb(onDataSent);
-
-    esp_now_peer_info_t peer = {};
-    memcpy(peer.peer_addr, TIMER_MAC, 6);
-    peer.channel = timing::ESPNOW_CHANNEL;
-    peer.encrypt = false;
-    if (esp_now_add_peer(&peer) != ESP_OK) {
-        Serial.println("[ESP-NOW] could not add the timer as peer");
-        return false;
-    }
+    espNowReady = true;
+    syncTimerPeer();
     return true;
 }
 
 static bool sendToTimer(const char *msg, int len, Tx kind, uint32_t now) {
-    if (!timerKnown || txInFlight) return false;
+    if (!timerPeerAdded || txInFlight) return false;
     txKind = kind;
     txInFlight = true;
     txStartedMs = now;
-    if (esp_now_send(TIMER_MAC, (const uint8_t *)msg, len + 1) != ESP_OK) {
+    if (esp_now_send(timerPeerMac, (const uint8_t *)msg, len + 1) != ESP_OK) {
         txInFlight = false;
         return false;
     }
@@ -95,7 +121,7 @@ static bool sendToTimer(const char *msg, int len, Tx kind, uint32_t now) {
 }
 
 static LinkState timerLink() {
-    if (!timerKnown) return LinkState::Lost;
+    if (!timerPeerAdded) return LinkState::Lost;
     if (!everSent) return LinkState::Unknown;
     if (!everAnswered) return LinkState::Lost;
     uint32_t at = answeredMs;       // read before millis(), the callback may update it
@@ -118,15 +144,15 @@ static PendingTrigger pending;
 static uint16_t       nextSeq;          // starts at a random value, so a restart cannot repeat the last sequence number
 
 static void startTrigger(uint32_t now) {
-    if (!timerKnown) {
-        Serial.printf("[CP%d] crossing detected, but the timer is not set up, nothing sent\n", CP_ID);
+    if (!timerPeerAdded) {
+        Serial.println("[CP] crossing detected, but no countdown timer is paired, nothing sent");
         return;
     }
     pending = PendingTrigger{};
     pending.active = true;
     pending.seq = nextSeq++;
     pending.startedMs = now;
-    Serial.printf("[CP%d] crossing detected, sequence %u\n", CP_ID, pending.seq);
+    Serial.printf("[CP] crossing detected, sequence %u\n", pending.seq);
 }
 
 static void serviceTrigger(uint32_t now) {
@@ -135,21 +161,21 @@ static void serviceTrigger(uint32_t now) {
     if (txDone && txKind == Tx::Trigger) {
         txDone = false;                 // consumed, whether it worked or not
         if (txOk) {
-            Serial.printf("[CP%d] delivered after %u attempt(s), %lu ms\n", CP_ID, pending.tries,
+            Serial.printf("[CP] delivered after %u attempt(s), %lu ms\n", pending.tries,
                           (unsigned long)(now - pending.startedMs));
             pending.active = false;
             return;
         }
     }
     if (pending.tries >= TRIGGER_TRIES && !txInFlight) {
-        Serial.printf("[CP%d] NOT delivered after %u attempts, this crossing is lost\n", CP_ID, pending.tries);
+        Serial.printf("[CP] NOT delivered after %u attempts, this crossing is lost\n", pending.tries);
         pending.active = false;
         return;
     }
     if (txInFlight || now - pending.lastTryMs < TRIGGER_RETRY_MS) return;
 
     char msg[timing::MAX_MESSAGE];
-    int len = timing::formatTrigger(msg, sizeof(msg), CP_ID, pending.seq);
+    int len = timing::formatTrigger(msg, sizeof(msg), selfId, pending.seq);
     if (sendToTimer(msg, len, Tx::Trigger, now)) pending.tries++;
     pending.lastTryMs = now;
 }
@@ -158,7 +184,7 @@ static void servicePing(uint32_t now) {
     static uint32_t lastPingMs = 0;
     if (pending.active || now - lastPingMs < PING_MS) return;
     char msg[timing::MAX_MESSAGE];
-    int len = timing::formatPing(msg, sizeof(msg), CP_ID);
+    int len = timing::formatPing(msg, sizeof(msg), selfId);
     if (sendToTimer(msg, len, Tx::Ping, now)) lastPingMs = now;
 }
 
@@ -193,7 +219,7 @@ static void serviceSensor(uint32_t now) {
     if (sensorState == SensorState::Failed) {
         if (now - lastInitMs >= SENSOR_RETRY_MS && startSensor(now)) {
             sensorState = SensorState::Working;
-            Serial.printf("[CP%d] sensor started\n", CP_ID);
+            Serial.printf("[CP] sensor started\n");
         }
         return;
     }
@@ -209,7 +235,7 @@ static void serviceSensor(uint32_t now) {
     } else if (now - lastReadingMs > SENSOR_TIMEOUT_MS) {
         sensorState = SensorState::Failed;
         lastInitMs = now;
-        Serial.printf("[CP%d] sensor stopped answering\n", CP_ID);
+        Serial.printf("[CP] sensor stopped answering\n");
     }
 }
 
@@ -226,7 +252,7 @@ static void serviceButton(uint32_t now) {
     prefs.putUChar("distance", distanceM);
     distanceBlinkStartMs = now;
     distanceBlinking = true;
-    Serial.printf("[CP%d] distance set to %u m\n", CP_ID, distanceM);
+    Serial.printf("[CP] distance set to %u m\n", distanceM);
 }
 
 static uint32_t zoneColor(uint32_t now) {
@@ -252,14 +278,14 @@ static void serviceStatus(uint32_t now) {
     if (link != lastLink) {
         lastLink = link;
         if (link != LinkState::Unknown) {
-            Serial.printf("[CP%d] timer %s\n", CP_ID, link == LinkState::Connected ? "connected" : "not answering");
+            Serial.printf("[CP] timer %s\n", link == LinkState::Connected ? "connected" : "not answering");
         }
     }
 
     static uint32_t lastLogMs = 0;
     if (now - lastLogMs >= 30000) {
         lastLogMs = now;
-        Serial.printf("[CP%d] battery %.2f V, set %u m, last reading %s %u mm\n", CP_ID, battery.volts(), distanceM,
+        Serial.printf("[CP] battery %.2f V, set %u m, last reading %s %u mm\n", battery.volts(), distanceM,
                       lastRangeValid ? "valid" : "invalid", lastRangeMm);
     }
 
@@ -270,11 +296,6 @@ static void serviceStatus(uint32_t now) {
 }
 
 // ---------------------------------------------------------------------------
-
-static bool macIsSet() {
-    for (uint8_t b : TIMER_MAC) if (b != 0) return true;
-    return false;
-}
 
 void setup() {
     Serial.begin(115200);
@@ -295,6 +316,7 @@ void setup() {
     prefs.begin("bmx-cp", false);
     distanceM = constrain((int)prefs.getUChar("distance", DISTANCE_DEFAULT_M), DISTANCE_MIN_M, DISTANCE_MAX_M);
     nextSeq = (uint16_t)esp_random();
+    selfId = nodeId();
 
     Wire.begin(I2C_SDA_PIN, I2C_SCL_PIN);
     Wire.setClock(400000);
@@ -302,18 +324,19 @@ void setup() {
         sensorState = SensorState::Working;
     } else {
         sensorState = SensorState::Failed;
-        Serial.printf("[CP%d] sensor not found, check the wiring\n", CP_ID);
+        Serial.printf("[CP] sensor not found, check the wiring\n");
     }
 
-    timerKnown = macIsSet() && initEspNow();
-    if (!macIsSet()) Serial.println("[BOOT] TIMER_MAC is not set in config.h, nothing will be sent");
+    timerPairing.begin("countdown timer");
+    initEspNow();
 
-    Serial.printf("[BOOT] check point %d, set %u m, MAC %s\n", CP_ID, distanceM, WiFi.macAddress().c_str());
+    Serial.printf("[BOOT] check point %08lx, set %u m, MAC %s\n", (unsigned long)selfId, distanceM, WiFi.macAddress().c_str());
 }
 
 void loop() {
     uint32_t now = millis();
 
+    if (timerPairing.pollConsole()) syncTimerPeer();
     serviceButton(now);
     serviceSensor(now);
     serviceTrigger(now);

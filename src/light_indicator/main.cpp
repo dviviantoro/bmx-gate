@@ -14,7 +14,7 @@ static volatile bool goReceived = false;
 // Runs in the WiFi system context, where delay() returns at once. Only record the
 // event here; loop() does the work.
 static void onDataReceived(uint8_t *, uint8_t *data, uint8_t len) {
-    if (gate::isLightGo(data, len, GATE_ID)) goReceived = true;
+    if (gate::isLightGo(data, len)) goReceived = true;
 }
 
 static bool initEspNow() {
@@ -33,9 +33,8 @@ void setup() {
     WiFi.disconnect();        // stop auto-connect from moving the radio off channel
     wifi_set_channel(gate::ESPNOW_CHANNEL);
 
-    Serial.printf("\n[BOOT] light indicator for %s\n", gate::name(GATE_ID));
-    Serial.printf("[BOOT] MAC %s (put this in gate_controller/config.h)\n",
-                  WiFi.macAddress().c_str());
+    Serial.printf("\n[BOOT] light indicator, MAC %s\n", WiFi.macAddress().c_str());
+    Serial.println("[BOOT] on its gate controller's serial monitor type: pair <this MAC>");
 
     if (!initEspNow()) {
         Serial.println("[ESP-NOW] init failed, restarting");

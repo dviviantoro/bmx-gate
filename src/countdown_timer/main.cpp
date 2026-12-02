@@ -6,6 +6,7 @@
 #include <Preferences.h>
 #include <Adafruit_NeoPixel.h>
 #include <timing_protocol.h>
+#include <checkpoint_roster.h>
 #include <countdown_logic.h>
 #include <tm1637_display.h>
 #include <indicator_leds.h>
@@ -14,18 +15,20 @@
 
 // Countdown timer, ESP32-C3.
 //
-//   check point 1 --ESP-NOW--> ESP32-C3 --> 4-digit 7-segment display
-//   check point 2 --ESP-NOW-->    |    --> 3 x WS2818 status LEDs
-//   RESET, MODE, +, - buttons --->+
+//   check point --ESP-NOW--> ESP32-C3 --> 4-digit 7-segment display
+//   check point --ESP-NOW-->    |    --> 3 x WS2818 status LEDs
+//   RESET, MODE, +, - buttons ->+
 //
-// Check point 1 starts the timer and check point 2 stops it. The display counts
-// down from a preset time, or counts up, depending on the mode. The time is taken
-// when the packet arrives, so the radio delay (a few milliseconds) is included.
+// The two check points are identical. The first one crossed starts the timer and
+// the other one stops it, so riders can go either way. The display counts down from
+// a preset time, or counts up, depending on the mode. The time is taken when the
+// packet arrives, so the radio delay (a few milliseconds) is included.
 
 using timing::State;
 using timing::Mode;
 
 static timing::Countdown countdown(PRESET_DEFAULT_S, Mode::CountDown);
+static timing::CheckpointRoster roster;
 static Tm1637Display     display(TM_CLK_PIN, TM_DIO_PIN);
 static IndicatorLeds     leds;
 static Preferences       prefs;
@@ -37,35 +40,29 @@ static DebouncedButton btnDown(BTN_DOWN_PIN, BUTTON_DEBOUNCE_MS);
 
 // ---------------------------------------------------------------------------
 // Messages from the check points. The receive callback runs in the WiFi task, so it
-// only stamps the time and queues the event. loop() does the rest.
+// only stamps the time and queues the message. loop() does the rest.
 // ---------------------------------------------------------------------------
 
 struct Event {
-    uint8_t  cp;
+    uint32_t id;
     uint16_t seq;
+    bool     trigger;     // false = ping
     int64_t  atUs;
 };
 
-constexpr uint8_t QUEUE_SIZE = 8;
+constexpr uint8_t QUEUE_SIZE = 16;
 static Event             queue[QUEUE_SIZE];
 static volatile uint8_t  queueHead = 0;   // written by the callback
 static volatile uint8_t  queueTail = 0;   // written by loop()
-
-static volatile uint32_t lastHeardMs[3] = {0, 0, 0};
-static volatile bool     heard[3] = {false, false, false};
 
 static void onReceive(const esp_now_recv_info_t *, const uint8_t *data, int len) {
     int64_t atUs = esp_timer_get_time();
     timing::Message msg;
     if (len <= 0 || !timing::parse(data, (size_t)len, msg)) return;
 
-    lastHeardMs[msg.cp] = millis();
-    heard[msg.cp] = true;
-
-    if (msg.kind != timing::Kind::Trigger) return;
     uint8_t next = (queueHead + 1) % QUEUE_SIZE;
     if (next == queueTail) return;            // full: a lost event is better than a corrupted queue
-    queue[queueHead] = {(uint8_t)msg.cp, msg.seq, atUs};
+    queue[queueHead] = {msg.id, msg.seq, msg.kind == timing::Kind::Trigger, atUs};
     queueHead = next;
 }
 
@@ -80,10 +77,12 @@ static bool initEspNow() {
     return true;
 }
 
-static LinkState linkOf(int cp, uint32_t now) {
-    if (!heard[cp]) return now < LINK_GRACE_MS ? LinkState::Unknown : LinkState::Lost;
-    uint32_t at = lastHeardMs[cp];            // read before comparing, the callback may update it
-    return millis() - at < LINK_TIMEOUT_MS ? LinkState::Connected : LinkState::Lost;
+// Per check point, in the order the timer first heard them.
+static uint32_t lastHeardMs[timing::CheckpointRoster::SLOTS] = {};
+
+static LinkState linkOf(int slot, uint32_t now) {
+    if (slot >= roster.count()) return now < LINK_GRACE_MS ? LinkState::Unknown : LinkState::Lost;
+    return now - lastHeardMs[slot] < LINK_TIMEOUT_MS ? LinkState::Connected : LinkState::Lost;
 }
 
 // ---------------------------------------------------------------------------
@@ -110,30 +109,51 @@ static void saveSettingsIfRested(uint32_t now) {
 // Check point events
 // ---------------------------------------------------------------------------
 
+static const char *stateName(State s) {
+    switch (s) {
+        case State::Ready:   return "ready";
+        case State::Running: return "running";
+        case State::Stopped: return "stopped";
+        default:             return "expired";
+    }
+}
+
 static void handleEvents(uint32_t now) {
-    static uint16_t lastSeq[3] = {0, 0, 0};
-    static uint32_t lastAcceptedMs[3] = {0, 0, 0};
-    static bool     any[3] = {false, false, false};
+    static uint16_t lastSeq[timing::CheckpointRoster::SLOTS] = {};
+    static uint32_t lastAcceptedMs[timing::CheckpointRoster::SLOTS] = {};
+    static bool     any[timing::CheckpointRoster::SLOTS] = {};
+    static uint32_t lastStrangerMs = 0;
 
     while (queueTail != queueHead) {
         Event e = queue[queueTail];
         queueTail = (queueTail + 1) % QUEUE_SIZE;
 
-        bool duplicate = any[e.cp] && e.seq == lastSeq[e.cp] && now - lastAcceptedMs[e.cp] < DUPLICATE_WINDOW_MS;
+        int slot = roster.slotFor(e.id);
+        if (slot < 0) {
+            if (now - lastStrangerMs > 5000) {
+                lastStrangerMs = now;
+                Serial.printf("[LINK] a third check point (%08lx) is sending, ignored. Only two are used.\n", (unsigned long)e.id);
+            }
+            continue;
+        }
+        bool first = linkOf(slot, now) != LinkState::Connected;
+        lastHeardMs[slot] = now;
+        if (first) Serial.printf("[LINK] check point %c (%08lx) connected\n", 'A' + slot, (unsigned long)e.id);
+        if (!e.trigger) continue;
+
+        bool duplicate = any[slot] && e.seq == lastSeq[slot] && now - lastAcceptedMs[slot] < DUPLICATE_WINDOW_MS;
         if (duplicate) continue;
-        any[e.cp] = true;
-        lastSeq[e.cp] = e.seq;
-        lastAcceptedMs[e.cp] = now;
+        any[slot] = true;
+        lastSeq[slot] = e.seq;
+        lastAcceptedMs[slot] = now;
 
         State before = countdown.state();
-        if (countdown.onCheckpoint(e.cp, e.atUs)) {
-            Serial.printf("[TIMER] check point %u -> %s, display %u.%02u\n", e.cp,
+        if (countdown.onCheckpoint(slot, e.atUs)) {
+            Serial.printf("[TIMER] check point %c -> %s, display %u.%02u\n", 'A' + slot,
                           countdown.state() == State::Running ? "RUNNING" : "STOPPED",
                           countdown.centis(e.atUs) / 100, countdown.centis(e.atUs) % 100);
         } else {
-            Serial.printf("[TIMER] check point %u ignored while %s\n", e.cp,
-                          before == State::Ready ? "ready" : before == State::Running ? "running" :
-                          before == State::Stopped ? "stopped" : "expired");
+            Serial.printf("[TIMER] check point %c ignored while %s\n", 'A' + slot, stateName(before));
         }
     }
 }
@@ -213,15 +233,13 @@ static uint32_t stateColor(State state, uint32_t now) {
 }
 
 static void updateLeds(uint32_t now) {
-    static LinkState last[3] = {LinkState::Unknown, LinkState::Unknown, LinkState::Unknown};
-    for (int cp = 1; cp <= 2; cp++) {
-        LinkState link = linkOf(cp, now);
-        leds.set(cp - 1, led::linkColor(link));
-        if (link != last[cp]) {
-            last[cp] = link;
-            if (link != LinkState::Unknown) {
-                Serial.printf("[LINK] check point %d %s\n", cp, link == LinkState::Connected ? "connected" : "lost");
-            }
+    static LinkState last[timing::CheckpointRoster::SLOTS] = {LinkState::Unknown, LinkState::Unknown};
+    for (int slot = 0; slot < timing::CheckpointRoster::SLOTS; slot++) {
+        LinkState link = linkOf(slot, now);
+        leds.set(slot, led::linkColor(link));
+        if (link != last[slot]) {
+            last[slot] = link;
+            if (link == LinkState::Lost) Serial.printf("[LINK] check point %c lost\n", 'A' + slot);
         }
     }
     leds.set(2, stateColor(countdown.state(), now));
@@ -250,7 +268,8 @@ void setup() {
                                   prefs.getUChar("mode", 0) ? Mode::CountUp : Mode::CountDown);
 
     initEspNow();
-    Serial.printf("[BOOT] countdown timer, MAC %s (put this in check_point/config.h)\n", WiFi.macAddress().c_str());
+    Serial.printf("[BOOT] countdown timer, MAC %s\n", WiFi.macAddress().c_str());
+    Serial.println("[BOOT] on each check point's serial monitor type: pair <this MAC>");
     Serial.printf("[BOOT] count %s, preset %u s\n",
                   countdown.mode() == Mode::CountDown ? "down" : "up", countdown.presetSeconds());
 }

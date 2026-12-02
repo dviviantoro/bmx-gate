@@ -8,12 +8,12 @@ IndicatorLeds leds;
 
 uint32_t gateColor(GateState gate, bool blinkIsOn) {
     switch (gate) {
-        case GateState::AudioFault:     return blinkIsOn ? led::RED : led::OFF;
-        case GateState::Running:        return led::WHITE;
-        case GateState::MasterPaired:   return led::GREEN;
-        case GateState::MasterAlone:    return led::YELLOW;
-        case GateState::SlaveFollowing: return led::BLUE;
-        default:                        return led::PURPLE;
+        case GateState::AudioFault:      return blinkIsOn ? led::RED : led::OFF;
+        case GateState::RunningAsMaster: return led::WHITE;
+        case GateState::RunningAsSlave:  return led::BLUE;
+        case GateState::Ready:           return led::GREEN;
+        case GateState::ReadyAlone:      return led::YELLOW;
+        default:                         return led::PURPLE;
     }
 }
 

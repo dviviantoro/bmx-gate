@@ -1,9 +1,8 @@
 #pragma once
 
-// GATE_ID (1 or 2) is set by the PlatformIO environment, see platformio.ini.
-#if !defined(GATE_ID) || (GATE_ID != 1 && GATE_ID != 2)
-    #error "GATE_ID must be 1 or 2"
-#endif
+// Every light indicator runs this same firmware. It lights up when its gate
+// controller sends "go"; which controller that is, is set on the controller by
+// pairing, not here.
 
 // ---------------------------------------------------------------------------
 // LEDs: 4 x WS2818 12-bit rings, chained DOUT -> DIN, lit in chain order

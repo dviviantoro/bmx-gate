@@ -1,24 +1,12 @@
 #pragma once
 #include <Arduino.h>
 
-// GATE_ID (1 or 2) is set by the PlatformIO environment, see platformio.ini.
-#if !defined(GATE_ID) || (GATE_ID != 1 && GATE_ID != 2)
-    #error "GATE_ID must be 1 or 2"
-#endif
+// Every gate controller runs this same firmware. There is no gate number and no
+// fixed master: whichever pedal is held first starts the run (see README.md). The
+// light indicator it sends to is paired from the serial monitor, not set here.
 
 // ---------------------------------------------------------------------------
-// MAC address of the light indicator paired with each gate.
-// A light indicator prints its MAC on the serial port at boot.
-// Update this when you replace a light indicator.
-// ---------------------------------------------------------------------------
-#if GATE_ID == 1
-    static const uint8_t LIGHT_MAC[6] = {0xBC, 0xDD, 0xC2, 0x86, 0x9A, 0x96};
-#else
-    static const uint8_t LIGHT_MAC[6] = {0x5C, 0xCF, 0x7F, 0x7D, 0x6C, 0x4A};
-#endif
-
-// ---------------------------------------------------------------------------
-// Pins (ESP32-C3 Super Mini). Wiring diagram is in README.md.
+// Pins (ESP32-C3 Super Mini). Wiring notes are in README.md.
 // ---------------------------------------------------------------------------
 #define FOOT_PIN        3    // foot switch, external 10k pull-down, HIGH = pressed
 #define SWITCH_PIN      4    // MOSFET gate driving the magnetic switch
@@ -47,22 +35,21 @@
 // controllers must agree on it.
 // ---------------------------------------------------------------------------
 #define GATE_DROP_MS        4000   // how long the magnet stays released after "go"
-#define FOOT_HOLD_MS        500    // foot switch must stay HIGH this long to start a run
+#define FOOT_HOLD_MS        500    // pedal must stay down this long to start a run
 #define BUTTON_DEBOUNCE_MS  30
-#define HEARTBEAT_MS        1000   // master announces itself this often
-#define BUS_QUIET_MS        20     // leave room for the reply before sending a start
+
+// Between the two controllers (RS-485)
+#define PRESENCE_MS         1000   // each controller says "I am here" this often
 #define PEER_TIMEOUT_MS     3500   // other gate shown as missing after this silence
+#define PEER_GRACE_MS       5000   // after boot, "not heard yet" shows purple, not yellow
+#define BUS_BUSY_MS         3      // wait this long after any received byte before sending
+#define MAX_DEFER_MS        50     // ...but never wait longer than this
+#define START_JITTER_MS     4      // random pause before the first START, so two at once rarely collide
+
+// To the light indicator (ESP-NOW)
 #define LIGHT_PING_MS       1000   // how often the light indicator link is checked
 #define LIGHT_TIMEOUT_MS    3500   // light shown as missing after this long unanswered
 #define PING_GUARD_MS       200    // no ping this close before "go"
-
-// A slave that hears nothing for this long becomes master. Gate 2 waits longer, so
-// when both power up together gate 1 takes the role first.
-#if GATE_ID == 1
-    #define ROLE_TIMEOUT_MS 5000
-#else
-    #define ROLE_TIMEOUT_MS 7000
-#endif
 
 // ---------------------------------------------------------------------------
 // Audio

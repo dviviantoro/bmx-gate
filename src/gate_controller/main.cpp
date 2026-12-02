@@ -2,42 +2,49 @@
 #include <WiFi.h>
 #include <esp_now.h>
 #include <esp_wifi.h>
+#include <esp_random.h>
 #include <Preferences.h>
 #include <gate_protocol.h>
-#include "config.h"
-#include "audio.h"
+#include <start_coordinator.h>
 #include <battery_monitor.h>
 #include <debounced_button.h>
+#include <node_id.h>
+#include <peer_pairing.h>
+#include "config.h"
+#include "audio.h"
 #include "status_led.h"
 
-// Gate controller, ESP32-C3.
+// Gate controller, ESP32-C3. Every controller runs this same firmware.
 //
 //   foot switch --> ESP32-C3 --> MOSFET --> magnetic switch (the gate)
 //   volume +/-  -->    |    --> I2S DAC --> amplifier --> speaker
-//   RS-485 <---------->|    --> ESP-NOW --> light indicator
+//   RS-485 <---------->|    --> ESP-NOW --> its light indicator
 //   battery (ADC) ---->+    --> 3 x WS2818 status LEDs
 //
-// Two gates share an RS-485 bus. A controller that hears nothing for ROLE_TIMEOUT_MS
-// becomes master. If both end up master, gate 2 steps down. Only the master reads
-// its foot switch. It picks the random delay, tells the slave over RS-485, and both
-// gates run the same sequence:
+// Two controllers share an RS-485 bus. Whichever pedal is held for FOOT_HOLD_MS
+// first makes its controller the master of that run. It picks the random delay and
+// sends a START, repeating it until the other controller acknowledges. Both gates
+// then run the same sequence:
 //
 //   Ready (voice) -> Wait (random delay) -> Go (gate drops, light, "go" sound) -> Idle
 //
-// Everything is non-blocking, so RS-485, the buttons and the audio keep running
-// during a start.
+// If both pedals are held at once, the controller with the lower id stays master
+// and the other follows it (lib/gate_protocol/start_coordinator.h). Everything is
+// non-blocking, so RS-485, the buttons and the audio keep running during a start.
 
-enum class Role  : uint8_t { Slave, Master };
+using Role = gate::StartCoordinator::Role;
 enum class Phase : uint8_t { Idle, Ready, Wait, Go };
 
-static Role     role = Role::Slave;
+static uint32_t selfId = 0;
+static gate::StartCoordinator coordinator;
+static uint16_t nextNonce = 0;
+
 static Phase    phase = Phase::Idle;
 static uint32_t phaseStartMs = 0;
 static uint32_t randomDelayMs = 0;
-static uint32_t lastHeardMs = 0;
-static uint32_t lastHeartbeatMs = 0;
 static bool     audioOk = false;
-static bool     startRequested = false;
+static bool     masterStartPending = false;   // pedal accepted, START not on the bus yet
+
 static bool     peerSeen = false;
 static uint32_t lastPeerMs = 0;
 static uint32_t lastPingMs = 0;
@@ -49,12 +56,17 @@ static volatile uint32_t lightAnsweredMs = 0;
 static volatile bool     reportGoResult = false;
 
 static BatteryMonitor battery;
-static uint8_t     volume = VOLUME_DEFAULT;
-static Preferences prefs;
+static PeerPairing    lightPairing;
+static uint8_t        volume = VOLUME_DEFAULT;
+static Preferences    prefs;
 
 // ---------------------------------------------------------------------------
-// ESP-NOW (controller -> light indicator)
+// ESP-NOW (controller -> its light indicator)
 // ---------------------------------------------------------------------------
+
+static bool    espNowReady = false;
+static bool    lightPeerAdded = false;
+static uint8_t lightPeerMac[6] = {};
 
 static void onDataSent(const esp_now_send_info_t *, esp_now_send_status_t status) {
     bool delivered = status == ESP_NOW_SEND_SUCCESS;
@@ -69,36 +81,56 @@ static void onDataSent(const esp_now_send_info_t *, esp_now_send_status_t status
     }
 }
 
+// Makes the paired light indicator the one ESP-NOW peer. Called at boot and again
+// whenever the pairing changes.
+static void syncLightPeer() {
+    if (!espNowReady) return;
+    if (lightPeerAdded) {
+        esp_now_del_peer(lightPeerMac);
+        lightPeerAdded = false;
+    }
+    lightResultSeen = false;
+    lightAnswered = false;
+    if (!lightPairing.paired()) return;
+
+    esp_now_peer_info_t peer = {};
+    memcpy(peer.peer_addr, lightPairing.mac(), 6);
+    peer.channel = gate::ESPNOW_CHANNEL;
+    peer.encrypt = false;
+    if (esp_now_add_peer(&peer) == ESP_OK) {
+        memcpy(lightPeerMac, lightPairing.mac(), 6);
+        lightPeerAdded = true;
+    } else {
+        Serial.println("[ESP-NOW] could not add the light indicator as peer");
+    }
+}
+
 static bool initEspNow() {
     WiFi.mode(WIFI_STA);
     esp_wifi_set_channel(gate::ESPNOW_CHANNEL, WIFI_SECOND_CHAN_NONE);
-
     if (esp_now_init() != ESP_OK) {
         Serial.println("[ESP-NOW] init failed");
         return false;
     }
     esp_now_register_send_cb(onDataSent);
-
-    esp_now_peer_info_t peer = {};
-    memcpy(peer.peer_addr, LIGHT_MAC, 6);
-    peer.channel = gate::ESPNOW_CHANNEL;
-    peer.encrypt = false;
-    if (esp_now_add_peer(&peer) != ESP_OK) {
-        Serial.println("[ESP-NOW] could not add light indicator as peer");
-        return false;
-    }
+    espNowReady = true;
+    syncLightPeer();
     return true;
 }
 
 static bool sendToLight(const char *msg, int len) {
-    return esp_now_send(LIGHT_MAC, (const uint8_t *)msg, len + 1) == ESP_OK;
+    if (!lightPeerAdded) return false;
+    return esp_now_send(lightPeerMac, (const uint8_t *)msg, len + 1) == ESP_OK;
 }
 
 static void sendLightGo() {
     char msg[gate::MAX_MESSAGE];
-    int len = gate::formatLightGo(msg, sizeof(msg), GATE_ID);
+    int len = gate::formatLightGo(msg, sizeof(msg));
     reportGoResult = true;
-    if (!sendToLight(msg, len)) Serial.println("[ESP-NOW] send error");
+    if (!sendToLight(msg, len)) {
+        reportGoResult = false;
+        Serial.println(lightPeerAdded ? "[ESP-NOW] send error" : "[ESP-NOW] no light indicator paired, go not sent");
+    }
 }
 
 static void pingLight(uint32_t now) {
@@ -108,11 +140,12 @@ static void pingLight(uint32_t now) {
     lastPingMs = now;
 
     char msg[gate::MAX_MESSAGE];
-    int len = gate::formatLightPing(msg, sizeof(msg), GATE_ID);
+    int len = gate::formatLightPing(msg, sizeof(msg));
     sendToLight(msg, len);
 }
 
 static LinkState lightLink() {
+    if (!lightPeerAdded) return LinkState::Lost;
     if (!lightResultSeen) return LinkState::Unknown;
     if (!lightAnswered) return LinkState::Lost;
     uint32_t answeredAt = lightAnsweredMs;   // read before millis(), the callback may update it
@@ -122,6 +155,8 @@ static LinkState lightLink() {
 // ---------------------------------------------------------------------------
 // RS-485 (controller <-> controller)
 // ---------------------------------------------------------------------------
+
+static uint32_t lastRxByteMs = 0;
 
 static void rs485Send(const char *text) {
 #ifdef DE_485
@@ -142,6 +177,7 @@ static bool rs485ReadLine(char *line, size_t cap) {
     static bool overflow = false;
     while (Serial1.available() > 0) {
         char c = (char)Serial1.read();
+        lastRxByteMs = millis();
         if (c == '\r') continue;
         if (c == '\n') {
             bool usable = len > 0 && !overflow;
@@ -160,8 +196,87 @@ static bool rs485ReadLine(char *line, size_t cap) {
     return false;
 }
 
+// Messages wait here until the bus is quiet. One slot per kind; a START goes
+// first, then an acknowledgement, then presence.
+struct TxSlot {
+    bool     pending = false;
+    uint32_t sendAtMs = 0;
+    char     text[gate::MAX_MESSAGE] = {};
+};
+static TxSlot txStart, txAck, txPresence;
+
+static void queueTx(TxSlot &slot, const char *text, uint32_t sendAtMs) {
+    strlcpy(slot.text, text, sizeof(slot.text));
+    slot.sendAtMs = sendAtMs;
+    slot.pending = true;
+}
+
+static void startRun(uint32_t delayMs);
+
+static void serviceBusTx(uint32_t now) {
+    bool busy = now - lastRxByteMs < BUS_BUSY_MS;
+    TxSlot *order[] = {&txStart, &txAck, &txPresence};
+    for (TxSlot *slot : order) {
+        if (!slot->pending || (int32_t)(now - slot->sendAtMs) < 0) continue;
+        if (busy && now - slot->sendAtMs < MAX_DEFER_MS) continue;   // somebody is talking: wait a little
+        rs485Send(slot->text);
+        slot->pending = false;
+        if (slot == &txStart && masterStartPending) {
+            // The other gate has the START now, so both gates begin together.
+            masterStartPending = false;
+            startRun(coordinator.delayMs());
+        }
+        return;
+    }
+}
+
+static void servicePresence(uint32_t now) {
+    static uint32_t nextMs = 0;
+    if (!audioOk || (int32_t)(now - nextMs) < 0) return;
+    nextMs = now + PRESENCE_MS + random(0, 100);
+    char msg[gate::MAX_MESSAGE];
+    gate::formatPresence(msg, sizeof(msg), selfId);
+    queueTx(txPresence, msg, now);
+}
+
 // ---------------------------------------------------------------------------
-// Start sequence
+// Foot switch
+// ---------------------------------------------------------------------------
+
+struct FootSwitch {
+    bool     latched = true;     // must be released once before it can start a run
+    bool     counting = false;
+    uint32_t pressedAt = 0;
+
+    // Ignore the pedal until it is released.
+    void latch() { latched = true; counting = false; }
+
+    // True once, after the pedal has been held for FOOT_HOLD_MS while armed.
+    bool triggered(uint32_t now, bool armed) {
+        if (digitalRead(FOOT_PIN) != HIGH) {
+            latched = false;
+            counting = false;
+            return false;
+        }
+        if (latched) return false;       // still held from before
+        if (!armed) {                    // pressed during a run, wait for release
+            latch();
+            return false;
+        }
+        if (!counting) {
+            counting = true;
+            pressedAt = now;
+        }
+        if (now - pressedAt < FOOT_HOLD_MS) return false;
+        latch();
+        return true;
+    }
+};
+
+static FootSwitch footSwitch;
+
+// ---------------------------------------------------------------------------
+// The run: Ready -> Wait -> Go -> Idle
 // ---------------------------------------------------------------------------
 
 static void startRun(uint32_t delayMs) {
@@ -169,16 +284,6 @@ static void startRun(uint32_t delayMs) {
     phase = Phase::Ready;
     Serial.printf("[RUN] ready voice, then random delay %lu ms\n", (unsigned long)delayMs);
     audioPlay(Clip::Ready);
-}
-
-static void startAsMaster() {
-    uint32_t delayMs = random(gate::RANDOM_DELAY_MIN_MS, gate::RANDOM_DELAY_MAX_MS + 1);
-
-    char msg[gate::MAX_MESSAGE];
-    gate::formatStart(msg, sizeof(msg), GATE_ID, delayMs);
-    rs485Send(msg);
-
-    startRun(delayMs);
 }
 
 static void fireGo(uint32_t now) {
@@ -208,98 +313,72 @@ static void updateRun(uint32_t now) {
             if (now - phaseStartMs >= GATE_DROP_MS) {
                 digitalWrite(SWITCH_PIN, GATE_HOLD_LEVEL);
                 phase = Phase::Idle;
+                coordinator.finish();
                 Serial.println("[RUN] finished, gate held again");
             }
             break;
     }
 }
 
-// ---------------------------------------------------------------------------
-// Foot switch
-// ---------------------------------------------------------------------------
-
-struct FootSwitch {
-    bool     latched = true;     // must be released once before it can start a run
-    bool     counting = false;
-    uint32_t pressedAt = 0;
-
-    void reset() { *this = FootSwitch(); }
-
-    // True once, after the switch has been held for FOOT_HOLD_MS while armed.
-    bool triggered(uint32_t now, bool armed) {
-        if (digitalRead(FOOT_PIN) != HIGH) {
-            latched = false;
-            counting = false;
-            return false;
-        }
-        if (latched) return false;       // still held from before
-        if (!armed) {                    // pressed during a run, wait for release
-            latched = true;
-            counting = false;
-            return false;
-        }
-        if (!counting) {
-            counting = true;
-            pressedAt = now;
-        }
-        if (now - pressedAt < FOOT_HOLD_MS) return false;
-        latched = true;
-        counting = false;
-        return true;
-    }
-};
-
-static FootSwitch footSwitch;
-
-// ---------------------------------------------------------------------------
-// Roles
-// ---------------------------------------------------------------------------
-
-static void promoteToMaster(uint32_t now) {
-    role = Role::Master;
-    lastHeartbeatMs = now;
-    footSwitch.reset();
-    startRequested = false;
-    Serial.println("[ROLE] no master heard, I am master now");
-    if (phase == Phase::Idle) audioPlay(Clip::Master);   // never cut off a run's audio
+// The pedal has been held: this controller starts the run.
+static void startAsMaster(uint32_t now) {
+    uint32_t delayMs = random(gate::RANDOM_DELAY_MIN_MS, gate::RANDOM_DELAY_MAX_MS + 1);
+    if (!coordinator.beginAsMaster(nextNonce++, delayMs, now)) return;
+    masterStartPending = true;
+    Serial.printf("[FOOT] held %d ms, this controller starts the run\n", FOOT_HOLD_MS);
 }
 
-static void handleRs485(const char *line, uint32_t now) {
-    uint32_t delayMs = 0;
-    gate::BusMessage type = gate::parseBusLine(line, GATE_ID, delayMs);
-    if (type == gate::BusMessage::Invalid) return;
+static void queueStart(uint32_t now) {
+    char msg[gate::MAX_MESSAGE];
+    gate::formatStart(msg, sizeof(msg), selfId, coordinator.delayMs(), coordinator.nonce());
+    // A small random pause on the first send, so two controllers that start at the same
+    // moment rarely transmit at the same moment.
+    uint32_t jitter = coordinator.sends() == 1 ? random(0, START_JITTER_MS + 1) : 0;
+    queueTx(txStart, msg, now + jitter);
+}
+
+static void handleBus(const char *line, uint32_t now) {
+    gate::BusMessage m;
+    if (!gate::parseBus(line, m) || m.from == selfId) return;   // not ours, or our own echo
 
     peerSeen = true;
     lastPeerMs = now;
-    if (type == gate::BusMessage::Reply) return;   // only shows the other gate is there
 
-    lastHeardMs = now;   // heartbeats and starts come from a master
+    switch (m.kind) {
+        case gate::BusKind::Presence:
+            break;
 
-    if (role == Role::Master) {
-        // Two masters: gate 1 keeps the role, gate 2 steps down.
-        if (GATE_ID == 2) {
-            role = Role::Slave;
-            startRequested = false;
-            Serial.println("[ROLE] gate 1 is also master, stepping down to slave");
-        } else {
-            return;
+        case gate::BusKind::Ack:
+            coordinator.onAck(m.from, m.nonce);
+            break;
+
+        case gate::BusKind::Start: {
+            if (!audioOk) {
+                // Stay silent: the other gate then shows this one as missing.
+                Serial.println("[RUN] start ignored: audio unavailable, gate stays held");
+                break;
+            }
+            // Giving up our own start is only allowed before "go".
+            gate::StartCoordinator::Decision d =
+                coordinator.onStart(m.from, m.nonce, m.delayMs, phase != Phase::Go, now);
+            if (d.beginRun) {
+                bool tookOver = masterStartPending || phase != Phase::Idle;
+                masterStartPending = false;
+                txStart.pending = false;
+                footSwitch.latch();
+                Serial.printf("[RUN] %s the other gate's start\n", tookOver ? "yielding to" : "following");
+                startRun(d.delayMs);
+            }
+            if (d.sendAck) {
+                char msg[gate::MAX_MESSAGE];
+                gate::formatAck(msg, sizeof(msg), selfId, d.ackNonce);
+                queueTx(txAck, msg, now);
+            }
+            break;
         }
-    }
 
-    if (type == gate::BusMessage::Heartbeat && audioOk) {
-        // A gate that cannot start stays quiet, so the master shows it as missing.
-        char msg[gate::MAX_MESSAGE];
-        gate::formatReply(msg, sizeof(msg), GATE_ID);
-        rs485Send(msg);
-    }
-
-    if (type == gate::BusMessage::Start && phase == Phase::Idle) {
-        if (!audioOk) {
-            Serial.println("[RUN] start ignored: audio unavailable, gate stays held");
-            return;
-        }
-        Serial.println("[RS485] start from the other gate");
-        startRun(delayMs);
+        default:
+            break;
     }
 }
 
@@ -309,12 +388,13 @@ static void handleRs485(const char *line, uint32_t now) {
 
 static GateState gateState(uint32_t now) {
     if (!audioOk) return GateState::AudioFault;
-    if (phase != Phase::Idle) return GateState::Running;
-    bool peerPresent = peerSeen && now - lastPeerMs < PEER_TIMEOUT_MS;
-    if (role == Role::Master) {
-        return peerPresent ? GateState::MasterPaired : GateState::MasterAlone;
+    if (phase != Phase::Idle || masterStartPending) {
+        return coordinator.role() == Role::Master ? GateState::RunningAsMaster : GateState::RunningAsSlave;
     }
-    return peerPresent ? GateState::SlaveFollowing : GateState::WaitingForMaster;
+    bool peerPresent = peerSeen && now - lastPeerMs < PEER_TIMEOUT_MS;
+    if (peerPresent) return GateState::Ready;
+    if (!peerSeen && now < PEER_GRACE_MS) return GateState::Waiting;
+    return GateState::ReadyAlone;
 }
 
 static void updateStatus(uint32_t now) {
@@ -326,6 +406,13 @@ static void updateStatus(uint32_t now) {
         lastLight = light;
         Serial.printf("[ESP-NOW] light indicator %s\n",
                       light == LinkState::Connected ? "connected" : "not answering");
+    }
+
+    static bool lastPeerPresent = false;
+    bool peerPresent = peerSeen && now - lastPeerMs < PEER_TIMEOUT_MS;
+    if (peerPresent != lastPeerPresent) {
+        lastPeerPresent = peerPresent;
+        Serial.printf("[BUS] other gate %s\n", peerPresent ? "answering" : "not heard");
     }
 
     static uint32_t lastLogMs = 0;
@@ -383,15 +470,20 @@ void setup() {
 #endif
     Serial1.begin(gate::RS485_BAUD, SERIAL_8N1, RX_485, TX_485);
 
+    selfId = nodeId();
+    coordinator = gate::StartCoordinator(selfId);
+    nextNonce = (uint16_t)esp_random();
+
     prefs.begin("bmx-gate", false);
     volume = constrain((int)prefs.getUChar("volume", VOLUME_DEFAULT), 0, VOLUME_MAX);
     audioSetVolume(volume);
     audioOk = audioBegin();
+
+    lightPairing.begin("light indicator");
     initEspNow();   // the gate still works without the light if this fails
 
-    lastHeardMs = millis();
-    Serial.printf("[BOOT] %s, volume %u/%u, listening as slave\n",
-                  gate::name(GATE_ID), volume, VOLUME_MAX);
+    Serial.printf("[BOOT] gate controller %08lx, MAC %s, volume %u/%u\n", (unsigned long)selfId,
+                  WiFi.macAddress().c_str(), volume, VOLUME_MAX);
     if (!audioOk) {
         // A gate that drops without the "ready" voice gives the rider no warning.
         Serial.println("[BOOT] audio unavailable, starts are DISABLED");
@@ -403,35 +495,22 @@ void loop() {
 
     char line[gate::MAX_MESSAGE];
     while (rs485ReadLine(line, sizeof(line))) {
-        handleRs485(line, now);
+        handleBus(line, now);
     }
+    if (lightPairing.pollConsole()) syncLightPeer();
 
-    if (role == Role::Slave) {
-        // Without audio, stay slave so a healthy gate can take the master role.
-        if (audioOk && now - lastHeardMs >= ROLE_TIMEOUT_MS) promoteToMaster(now);
-    } else {
-        if (now - lastHeartbeatMs >= HEARTBEAT_MS) {
-            lastHeartbeatMs = now;
-            char msg[gate::MAX_MESSAGE];
-            gate::formatHeartbeat(msg, sizeof(msg), GATE_ID);
-            rs485Send(msg);
-        }
-        if (footSwitch.triggered(now, phase == Phase::Idle && !startRequested)) {
-            Serial.println("[FOOT] pressed");
-            startRequested = true;
-        }
-        // Do not talk over the reply to the last heartbeat.
-        if (startRequested && now - lastHeartbeatMs >= BUS_QUIET_MS) {
-            startRequested = false;
-            startAsMaster();
-        }
-    }
+    bool free = phase == Phase::Idle && coordinator.role() == Role::None;
+    if (footSwitch.triggered(now, free && audioOk)) startAsMaster(now);
+    if (coordinator.shouldResend(now)) queueStart(now);
+
+    servicePresence(now);
+    serviceBusTx(now);
+    updateRun(now);
+    pingLight(now);
+    updateStatus(now);
 
     if (volUp.pressed(now))   changeVolume(+1);
     if (volDown.pressed(now)) changeVolume(-1);
 
-    updateRun(now);
-    pingLight(now);
-    updateStatus(now);
     delay(1);
 }

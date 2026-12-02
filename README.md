@@ -1,88 +1,234 @@
 # BMX Gate
 
-Firmware for a two-gate BMX start system. Each gate has two devices.
+Firmware for a BMX start and timing system. There are two systems, and no unit has
+a number: **all units of a kind run the same firmware**.
 
-| Device | Board | Source |
+| System | Device | Board | Source |
+|---|---|---|---|
+| Start | Gate controller | ESP32-C3 Super Mini | `src/gate_controller/` |
+| Start | Light indicator | ESP-01 (ESP8266) | `src/light_indicator/` |
+| Timing | Countdown timer | ESP32-C3 Super Mini | `src/countdown_timer/` |
+| Timing | Check point | ESP32-C3 Super Mini | `src/check_point/` |
+
+```
+START SYSTEM: two couples, one per gate
+
+  gate controller ◄────── RS-485 ──────► gate controller
+     │  ▲ pedal, volume, battery            │
+     │  └─ speaker, magnetic switch         │
+   ESP-NOW                                ESP-NOW
+     ▼                                      ▼
+  light indicator                        light indicator
+
+
+TIMING SYSTEM: one timer, two check points
+
+  check point ──ESP-NOW──► countdown timer ◄──ESP-NOW── check point
+   (VL53L1X)                (display, buttons)           (VL53L1X)
+```
+
+## How the start system works
+
+The two gate controllers are identical. Neither is fixed as master or slave. **The
+pedal that is held decides**, and both gates then run the same start.
+
+1. Hold a pedal for **0.5 s**. That controller becomes the master of this run.
+2. The master picks a random delay of 2 to 6 s and sends it to the other controller
+   over RS-485. It repeats the message every 80 ms, up to 8 times, until the other
+   controller confirms.
+3. Both gates play the "ready" voice and wait for the random delay.
+4. Go: the gate drops, the light indicator runs red, yellow, yellow, green (100 ms
+   steps), and the "go" sound plays.
+5. After 4 s the magnet is energized again. The light turns off 5 s after green.
+
+Because either pedal can start the run, the next run can be started from the other
+gate. The foot switch must be released before it can start another run.
+
+**Both pedals at once.** If both pedals reach 0.5 s at about the same moment, the
+controller with the lower id stays master and the other follows it. The id comes
+from the chip's MAC address and is printed at boot (`[BOOT] gate controller
+1a2b3c4d`). This choice is arbitrary but always the same for the same two
+controllers. A controller gives up its own start only before "go".
+
+**Other gate missing.** If the other controller does not confirm, the master runs
+its own gate alone. If the RS-485 cable is broken, each controller can still start
+its own gate, and the gates are then **not** synchronized.
+
+**Audio check.** If any sound file is missing or unreadable at boot, that
+controller **disables starts** and keeps its gate held, because a gate must not
+drop without the "ready" voice. It also stays silent on the bus, so the other
+controller shows it as missing. The serial log says why.
+
+**Volume.** 11 levels (0 to 10), kept through power cycles. Level 0 mutes the
+"ready" voice too.
+
+**Light indicator.** It lights up when its own gate controller sends "go". Which
+controller that is, is set by pairing (below).
+
+### Status LEDs of the gate controller
+
+Three WS2818 LEDs. At boot all three show red, green, then blue.
+
+| Color | LED 1: battery | LED 2: light indicator | LED 3: gate |
+|---|---|---|---|
+| Green | 11.4 V or more | answering | ready, the other gate answers |
+| Yellow | 10.8 V or more | | ready, the other gate is **not** heard |
+| Red | 10.2 V or more | **not** answering, or not paired | |
+| Blinking red | below 10.2 V | | audio fault, starts disabled |
+| White | | | this gate started the run |
+| Blue | | | following the other gate's start |
+| Purple | no reading (below 5 V) | not checked yet | just powered up, nothing heard yet |
+
+## How the timing system works
+
+One countdown timer and two check points. The check points are identical: **the
+first one crossed starts the timer and the other one stops it**, so riders can go
+in either direction.
+
+**Check point.** A VL53L1X sensor looks across the track. Anything closer than the
+set distance counts as a crossing. The distance is 1 to 5 m (default 3 m). The one
+button steps 1, 2, 3, 4, 5 and back to 1, and the choice is kept through power
+cycles.
+
+An object must be seen twice in a row, and the zone must then be empty for 0.3 s
+and 2 s must have passed before the next crossing counts. At power-up the check
+point arms only after the zone is clear, so something always in view cannot
+trigger it.
+
+Each crossing is sent to the timer with a sequence number and retried up to 6
+times, 10 ms apart, until the radio confirms delivery. The timer drops repeats of
+the same number.
+
+**Countdown timer.**
+
+| Event | Result |
+|---|---|
+| A check point is crossed while ready | the timer starts |
+| The **other** check point is crossed while running | the timer stops and shows the result |
+| The same check point is crossed again while running | ignored |
+| The count-down reaches zero | shows `00:00` blinking (expired) |
+| Any crossing after it stopped or expired | ignored, until reset |
+
+The display shows `SS:CC`, seconds and hundredths, up to 99.99 s.
+
+| Button | While ready | While running or finished |
 |---|---|---|
-| Gate controller | ESP32-C3 Super Mini | `src/gate_controller/` |
-| Light indicator | ESP-01 (ESP8266) | `src/light_indicator/` |
-| Countdown timer | ESP32-C3 Super Mini | `src/countdown_timer/` |
-| Check point | ESP32-C3 Super Mini | `src/check_point/` |
+| Reset | stays ready | back to ready |
+| Mode | switches between counting down from the preset (shows `dn`) and counting up (shows `UP`) | ignored |
+| Time + / Time − | changes the preset by 1 s, 1 to 99 s (hold to repeat); default 30 s | ignored |
 
-The gate controller and light indicator start riders. The countdown timer and two
-check points time them: [Timing system](#timing-system).
+Preset and mode are kept through power cycles. When counting up, the display stops
+at 99.99 and blinks.
 
-```
-foot switch ──► gate controller ──► MOSFET ──► magnetic switch (gate)
-volume +/-  ──►       │         ──► I2S DAC ──► amplifier ──► speaker
-other gate ◄─RS-485─►─┤         ──ESP-NOW──► light indicator ──► 4 LED rings
-battery     ─────────►─┘         ──► 3 status LEDs
-```
+The timer learns its two check points by their ids: the first one it hears is
+check point A, the next one B. A third check point sending to the same timer is
+ignored.
 
-## Layout
+### Status LEDs of the timing devices
 
-```
-src/gate_controller/    controller firmware, settings in config.h
-src/light_indicator/    light firmware, settings in config.h
-src/countdown_timer/    timer firmware, settings in config.h
-src/check_point/        check point firmware, settings in config.h
-lib/gate_protocol/      gate controller and light messages
-lib/timing_core/        check point messages, timer state machine, crossing detector
-lib/device_status/      battery monitor, status LEDs and buttons used by the ESP32-C3 devices
-lib/tm1637_display/     driver for the 4-digit 7-segment display
-assets/                 source audio (MP3)
-data/                   audio as flashed to the controller (WAV)
-tools/convert_audio.sh  rebuilds data/ from assets/
-tools/run_host_tests.sh checks the hardware-free logic on a computer
-docs/                   wiring diagrams (PNG, with editable SVG)
-docs/images/            reference photos of the modules
-```
+Three WS2818 LEDs on each device. At boot all three show red, green, then blue.
+
+| Color | Check point LED 1: battery | Check point LED 2: sensor | Check point LED 3: timer link |
+|---|---|---|---|
+| Green | 11.4 V or more | armed, nothing inside the set distance | timer answers |
+| Yellow | 10.8 V or more | **blocked**: something stays inside the set distance, so lower it or aim elsewhere | |
+| Red | 10.2 V or more | sensor not answering | timer does **not** answer, or not paired |
+| Blinking red | below 10.2 V | | |
+| White | | object inside the zone, or a crossing being sent | |
+| Blue, blinking | | the set distance: N blinks for N metres, after the button is pressed | |
+| Purple | no reading | starting, or waiting for the zone to clear | not checked yet |
+
+| Color | Timer LED 1: check point A | Timer LED 2: check point B | Timer LED 3: state |
+|---|---|---|---|
+| Green | heard recently | heard recently | ready |
+| Blue | | | running |
+| White | | | stopped, result shown |
+| Blinking red | | | expired |
+| Red | not heard for 3.5 s | not heard for 3.5 s | |
+| Purple | not heard yet (first 5 s) | not heard yet (first 5 s) | |
+
+The timer has no battery indicator. The check point battery thresholds are for a
+3S lithium-ion pack; change `BAT_*_V` in `config.h` for other batteries.
+
+### Accuracy and limits of the timing system
+
+- **The accuracy is about ±0.05 s, not 0.01 s.** The display shows hundredths, but
+  the sensor reads every 33 ms and the radio adds a few milliseconds, at each
+  check point. Do not use it for official timing.
+- **5 m is beyond what the sensor is specified for.** The VL53L1X reaches about 4 m
+  at best, in the dark, and far less in bright sunlight. Test the reading at your
+  real distance and light, and use a shorter distance if it is unreliable.
+- A crossing the sensor misses, such as a fast or small target, starts or stops
+  nothing. If delivery fails 6 times the crossing is lost, and the timer does not
+  tell you. Watch LED 3 on the check point and the serial log.
+- The sensor detects anything inside the set distance, including people.
+- If the second check point misses the rider, the timer keeps running until reset
+  or expiry.
 
 ## Build and flash
 
-Needs [PlatformIO](https://platformio.org). Each physical device has its own
-environment. The number is the gate it belongs to.
-
-| Device | Gate 1 | Gate 2 |
-|---|---|---|
-| Gate controller | `gate_controller_1` | `gate_controller_2` |
-| Light indicator | `light_indicator_1` | `light_indicator_2` |
-
-The timing devices have one timer and two check points (1 starts, 2 stops):
+Needs [PlatformIO](https://platformio.org). There is one environment per kind of
+device, so every unit of a kind gets the same firmware:
 
 | Device | Environment |
 |---|---|
+| Gate controller | `gate_controller` |
+| Light indicator | `light_indicator` |
 | Countdown timer | `countdown_timer` |
-| Check point 1, start | `check_point_1` |
-| Check point 2, stop | `check_point_2` |
+| Check point | `check_point` |
 
 ```sh
 pio run                                        # build all four
 
-pio run -e gate_controller_1 -t uploadfs       # audio, once per controller
-pio run -e gate_controller_1 -t upload         # firmware
-
-pio run -e light_indicator_1 -t upload
+pio run -e gate_controller -t uploadfs         # audio, once per gate controller
+pio run -e gate_controller -t upload           # firmware
+pio run -e light_indicator -t upload
 pio run -e countdown_timer -t upload
-pio run -e check_point_1 -t upload
+pio run -e check_point -t upload               # for both check points
+
+pio device monitor                             # serial log, 115200 baud
 ./tools/run_host_tests.sh                      # logic checks, no hardware needed
-pio device monitor -e gate_controller_1        # serial log, 115200 baud
 ```
 
-The two controllers must be flashed with different gate numbers. With the same
-number they ignore each other.
+### Pairing
 
-### Pairing a light indicator
+Units that send to one specific device are paired once, from the serial monitor
+(115200 baud). The address is kept through power cycles, so the same firmware
+works on every unit. Each device prints its own MAC address at boot, as
+`MAC AA:BB:CC:DD:EE:FF`.
 
-1. Flash it and open the serial monitor. It prints its MAC address at boot.
-2. Put that address in `LIGHT_MAC` for the same gate in
-   `src/gate_controller/config.h`.
-3. Flash that gate's controller again.
+| Unit | Pair it with | Type on that unit's serial monitor |
+|---|---|---|
+| Gate controller | its light indicator | `pair <light indicator MAC>` |
+| Check point (both) | the countdown timer | `pair <countdown timer MAC>` |
+
+Other commands: `peer` shows the saved address, `unpair` forgets it. A controller
+or check point that is not paired shows red on its link LED. A gate controller
+that is not paired still drops its gate, but its light stays dark.
+
+The light indicator and the countdown timer need no pairing. Each gate controller
+sends only to its own light indicator, and each timer receives only from the
+check points that were paired with it, so several sets can work side by side.
+
+### Setting up a timing set
+
+1. Flash the timer. Note the MAC it prints at boot.
+2. Flash both check points and run `pair <timer MAC>` on each.
+3. Mount each check point so the sensor looks across the track, set the distance
+   with the button, and check that LED 2 is green with nothing in front of it.
+4. Both check point LEDs on the timer turn green.
+
+### Setting up a gate
+
+1. Flash the gate controller and upload its audio. Flash the light indicator and
+   note the MAC it prints.
+2. On the gate controller, run `pair <light indicator MAC>`.
+3. Connect the two gate controllers with RS-485. LED 3 on each turns green.
 
 ### Changing the sounds
 
 Replace the MP3 in `assets/`, run `tools/convert_audio.sh` (needs `ffmpeg`), then
-run `-t uploadfs` on each controller.
+run `-t uploadfs` on each gate controller.
 
 ## Wiring
 
@@ -151,23 +297,10 @@ Neither option has been tested on this hardware.
 
 #### Status LEDs
 
-Three WS2818 LEDs. At boot all three show red, green, then blue. If red and
-green are swapped, change `STATUS_LED_ORDER` in `config.h`. Power them at the
-voltage your LED module is rated for (the diagram assumes a 5 V module).
-
-| Color | LED 1: battery | LED 2: light indicator | LED 3: gate |
-|---|---|---|---|
-| Green | 11.4 V or more | answering | master, other gate answering |
-| Blue | | | slave, following the master |
-| Yellow | 10.8 V or more | | master, other gate **not** heard |
-| Red | 10.2 V or more | **not** answering | |
-| Blinking red | below 10.2 V | | audio fault, starts disabled |
-| White | | | start in progress |
-| Purple | no reading (below 5 V) | not checked yet | waiting for a master |
-
-On LED 3, the foot switch works only when this controller is master (green or
-yellow). LED 2 shows that the light indicator's radio receives packets. It
-cannot tell whether the LED rings work.
+The colors are in [Status LEDs of the gate controller](#status-leds-of-the-gate-controller).
+If red and green are swapped at boot, change `STATUS_LED_ORDER` in `config.h`. Power
+the LEDs at the voltage your LED module is rated for (the diagram assumes a 5 V
+module).
 
 #### Battery monitor
 
@@ -296,140 +429,6 @@ default I2C pins (GPIO8, GPIO9) are boot strapping pins, so others are used.
 The battery divider assumes a battery of up to about 16 V (3S lithium-ion here).
 **Do not connect a higher voltage to it.**
 
-## How it works
-
-**Roles.** A controller that hears nothing on RS-485 becomes master: gate 1 after
-5 s, gate 2 after 7 s. If both are master, gate 2 steps down. Only the master's
-foot switch starts a run.
-
-**Start sequence.** Hold the foot switch for 0.5 s.
-
-1. The master picks a delay of 2–6 s and sends it to the other gate.
-2. Both play the "ready" voice.
-3. Both wait for the random delay.
-4. Go: the gate drops, the light runs red → yellow → yellow → green (100 ms
-   steps), and the "go" sound plays.
-5. After 4 s the magnet is energized again. The light turns off 5 s after green.
-
-The foot switch must be released before it can start another run.
-
-**Audio check.** If any sound file is missing or unreadable at boot, the
-controller **disables starts** and keeps the gate held, because a gate must not
-drop without the "ready" voice. The serial log says why. That controller never
-becomes master, so in a two-gate setup the other gate can still run on its own.
-
-**Volume.** 11 levels (0–10), kept through power cycles. Level 0 mutes the
-"ready" voice too.
-
-**Messages** (defined in `lib/gate_protocol/gate_protocol.h`):
-
-| Link | Message | Meaning |
-|---|---|---|
-| ESP-NOW, channel 1 | `bmx_gate_N,1,` | run the light sequence |
-| ESP-NOW, channel 1 | `bmx_gate_N,0,` | link check every 1 s, no action |
-| RS-485, 115200 8N1 | `bmx_gate_N,you_are_slave,` | master heartbeat, every 1 s |
-| RS-485, 115200 8N1 | `bmx_gate_N,<ms>,` | start a run with this delay |
-| RS-485, 115200 8N1 | `bmx_gate_N,ack,` | slave's answer to a heartbeat; not sent if its audio failed |
-
-## Timing system
-
-One countdown timer and two check points work together. Check point 1 starts the
-timer and check point 2 stops it. Each check point sends its crossings to the
-timer by ESP-NOW.
-
-```
-check point 1 ─┐
- (VL53L1X)     ├──ESP-NOW──► countdown timer ──► 4-digit display, 3 status LEDs
-check point 2 ─┘
-```
-
-**Check point.** The sensor looks across the track. Anything closer than the set
-distance counts as a crossing. The distance is 1 to 5 m (default 3 m). The one
-button steps 1, 2, 3, 4, 5 and back to 1, and the choice is kept through power
-cycles.
-
-An object must be seen twice in a row, and the zone must then be empty for 0.3 s
-and 2 s must have passed before the next crossing counts. At power-up the
-check point arms only after the zone is clear, so something always in view cannot
-trigger it.
-
-Each crossing is sent with a sequence number and retried up to 6 times, 10 ms
-apart, until the radio confirms delivery. The timer drops repeats of the same
-number.
-
-**Countdown timer.**
-
-| Event | Result |
-|---|---|
-| Check point 1 crossed while ready | timer starts |
-| Check point 2 crossed while running | timer stops and shows the result |
-| Count-down reaches zero | shows `00:00` blinking (expired) |
-| Any other crossing | ignored, until reset |
-
-The display shows `SS:CC`, seconds and hundredths, up to 99.99 s.
-
-| Button | Ready | While running or finished |
-|---|---|---|
-| Reset | stays ready | back to ready |
-| Mode | switches between counting down from the preset (shows `dn`) and counting up (shows `UP`) | ignored |
-| Time + / Time − | changes the preset by 1 s, 1 to 99 s (hold to repeat); default 30 s | ignored |
-
-Preset and mode are kept through power cycles. When counting up, the display
-stops at 99.99 and blinks.
-
-#### Status LEDs of the timing devices
-
-Three WS2818 LEDs on each device. At boot all three show red, green, then blue.
-
-| Color | Check point LED 1: battery | Check point LED 2: sensor | Check point LED 3: timer link |
-|---|---|---|---|
-| Green | 11.4 V or more | armed, nothing inside the set distance | timer answers |
-| Yellow | 10.8 V or more | **blocked**: something stays inside the set distance, so lower it or aim elsewhere | |
-| Red | 10.2 V or more | sensor not answering | timer does **not** answer, or `TIMER_MAC` not set |
-| Blinking red | below 10.2 V | | |
-| White | | object inside the zone, or a crossing being sent | |
-| Blue, blinking | | the set distance: N blinks for N metres, after the button is pressed | |
-| Purple | no reading | starting, or waiting for the zone to clear | not checked yet |
-
-| Color | Timer LED 1: check point 1 | Timer LED 2: check point 2 | Timer LED 3: state |
-|---|---|---|---|
-| Green | heard recently | heard recently | ready |
-| Blue | | | running |
-| White | | | stopped, result shown |
-| Blinking red | | | expired |
-| Red | not heard for 3.5 s | not heard for 3.5 s | |
-| Purple | not heard yet (first 5 s) | not heard yet (first 5 s) | |
-
-The timer has no battery indicator. The check point battery thresholds are for a
-3S lithium-ion pack; change `BAT_*_V` in `config.h` for other batteries.
-
-#### Setting up a set
-
-1. Flash the timer. It prints its MAC address at boot.
-2. Put that address in `TIMER_MAC` in `src/check_point/config.h`.
-3. Flash `check_point_1` and `check_point_2`.
-4. Mount each check point so the sensor looks across the track, set the distance
-   with the button, and check LED 2 is green with nothing in front of it.
-
-Several sets can work side by side, because each check point sends only to its own
-timer's address.
-
-#### Accuracy and limits
-
-- **The accuracy is about ±0.05 s, not 0.01 s.** The display shows hundredths, but
-  the sensor reads every 33 ms and the radio adds a few milliseconds, at each
-  check point. Do not use it for official timing.
-- **5 m is beyond what the sensor is specified for.** The VL53L1X reaches about
-  4 m at best, in the dark, and far less in bright sunlight. Test the reading at
-  your real distance and light, and use a shorter distance if it is unreliable.
-- A crossing the sensor misses, such as a fast or small target, starts or stops
-  nothing. If delivery fails 6 times the crossing is lost, and the timer does not
-  tell you. Watch LED 3 on the check point and the serial log.
-- The sensor detects anything inside the set distance, including people.
-- Neither check point checks that the other is working. If check point 2 misses
-  the rider, the timer keeps running until reset or expiry.
-- Nothing here has been tested on hardware.
-
 ## Safety and known limits
 
 Read these before putting riders on the gate.
@@ -439,17 +438,22 @@ Read these before putting riders on the gate.
   as unsafe to load unless the controller has finished booting, or add a
   mechanical lock. This firmware has no loop watchdog, because with this wiring a
   watchdog reset would itself drop the gate.
-- **No abort.** Once started, a run cannot be cancelled from a button.
+- **Either pedal starts both gates.** Anyone at either pedal can start a run, and
+  the other gate drops too. There is no abort once a run has started.
+- **If the RS-485 link fails, the gates are not synchronized.** Each controller
+  then starts its own gate from its own pedal. LED 3 turns yellow when the other
+  gate is not heard.
 - **No retry on the light.** If the "go" packet is lost, the gate still drops and
   the light stays dark. LED 2 shows the link state but does not block a start.
 - **RS-485 messages have no checksum.** Format, sender and delay range are
   checked.
-- **A run does not need the other gate.** If the cable is broken, each
-  controller becomes master (LED 3 yellow) and the gates start independently.
 - **ESP-NOW is not encrypted or authenticated.** Anyone nearby with an ESP board
-  could trigger the light. They cannot trigger the gate this way.
+  could trigger a light indicator or send crossings to a timer. They cannot drop
+  a gate this way.
 - **A low battery does not block starts.** LED 1 only warns. A battery that runs
   flat drops the gate.
+- **Pairing needs a computer.** The address can only be changed over USB.
+- Nothing here has been tested on hardware.
 
 ## Checklist before use
 
@@ -458,25 +462,45 @@ Run with no rider on the gate.
 - [ ] MOSFET polarity is correct: gate held after boot, drops on "go"
 - [ ] What the gate does on power-up, power loss and reset is acceptable
 - [ ] All three sounds play, and volume buttons work
+- [ ] Each gate controller is paired with its own light indicator
+- [ ] Holding a pedal for 0.5 s starts both gates, from either gate
+- [ ] Holding both pedals together still gives one start, and both gates drop together
+- [ ] Both gates drop together; check with slow-motion video
+- [ ] Each controller triggers its own light: red, yellow, yellow, green rings
+- [ ] All 48 ring LEDs show the correct color, with no flicker over many runs
 - [ ] Status LEDs show the right colors, with no flicker
 - [ ] Battery voltage is calibrated against a multimeter
 - [ ] LED 2 turns red when the light indicator is off, green when it is back
-- [ ] LED 3 turns yellow on the master when RS-485 is unplugged
-- [ ] Each controller triggers its own light: red, yellow, yellow, green rings
-- [ ] All 48 ring LEDs show the correct color, with no flicker over many runs
-- [ ] Both gates drop together; check with slow-motion video
-- [ ] With both powered up together, only gate 1 ends up master
-- [ ] Unplugging and replugging RS-485 recovers to one master
+- [ ] LED 3 turns yellow when RS-485 is unplugged, green when it is back
+- [ ] Unplugging RS-485: each pedal starts only its own gate
 - [ ] Repeated starts on battery, with the magnet connected, cause no resets
 
 Timing system, also without a rider:
 
-- [ ] Timer and both check points show green links, and the display reads the preset
-- [ ] A hand through check point 1 starts the timer; check point 2 stops it
-- [ ] A hand through check point 2 first, or twice through 1, does nothing
+- [ ] Both check points are paired with the timer, and both timer link LEDs are green
+- [ ] A hand through one check point starts the timer; the other check point stops it
+- [ ] The same in the other direction
+- [ ] A hand through the same check point twice does nothing
 - [ ] Reset, mode and time buttons work, and settings survive a power cycle
 - [ ] LED 2 on each check point turns white when crossed and yellow when blocked
 - [ ] The distance button blinks the right number of times, and the sensor detects
       at that distance in your real light
 - [ ] Switching a check point off turns its timer LED red within 4 s
 - [ ] Run 100 crossings: none is missed or counted twice
+
+## Project layout
+
+```
+src/gate_controller/    gate controller firmware, settings in config.h
+src/light_indicator/    light indicator firmware, settings in config.h
+src/countdown_timer/    timer firmware, settings in config.h
+src/check_point/        check point firmware, settings in config.h
+lib/gate_protocol/      gate and light messages, and the logic that decides who starts
+lib/timing_core/        check point messages, timer state machine, crossing detector
+lib/device_status/      battery monitor, status LEDs, buttons and pairing, shared by the ESP32-C3 devices
+lib/tm1637_display/     driver for the 4-digit 7-segment display
+assets/                 source audio (MP3)
+data/                   audio as flashed to the gate controller (WAV)
+tools/                  convert_audio.sh, run_host_tests.sh and the checks behind it
+docs/                   wiring diagrams (PNG, with editable SVG) and module photos
+```
