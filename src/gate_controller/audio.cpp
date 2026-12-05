@@ -2,6 +2,7 @@
 #include "config.h"
 #include <ESP_I2S.h>
 #include <LittleFS.h>
+#include <wav_file.h>
 
 namespace {
 
@@ -26,43 +27,9 @@ const char *clipPath(Clip clip) {
     }
 }
 
-uint32_t le32(const uint8_t *p) { return p[0] | (p[1] << 8) | (p[2] << 16) | ((uint32_t)p[3] << 24); }
-uint16_t le16(const uint8_t *p) { return p[0] | (p[1] << 8); }
-
-// Leaves `f` at the first PCM byte and returns its length, or 0 if the file is not
-// a 16 kHz mono 16-bit PCM WAV.
-uint32_t openWavData(File &f) {
-    uint8_t riff[12];
-    if (f.read(riff, 12) != 12 || memcmp(riff, "RIFF", 4) != 0 || memcmp(riff + 8, "WAVE", 4) != 0) {
-        return 0;
-    }
-
-    bool formatOk = false;
-    uint8_t head[8];
-    while (f.read(head, 8) == 8) {
-        uint32_t size = le32(head + 4);
-
-        if (memcmp(head, "fmt ", 4) == 0) {
-            uint8_t fmt[16];
-            if (size < 16 || f.read(fmt, 16) != 16) return 0;
-            formatOk = le16(fmt) == 1 && le16(fmt + 2) == 1 &&
-                       le32(fmt + 4) == SAMPLE_RATE && le16(fmt + 14) == 16;
-            if (!formatOk) return 0;
-            f.seek(f.position() + (size - 16) + (size & 1));
-        } else if (memcmp(head, "data", 4) == 0) {
-            if (!formatOk) return 0;
-            uint32_t left = f.size() - f.position();
-            return size < left ? size : left;
-        } else {
-            f.seek(f.position() + size + (size & 1));   // LIST and other chunks
-        }
-    }
-    return 0;
-}
-
 bool clipUsable(Clip clip) {
     File f = LittleFS.open(clipPath(clip), "r");
-    if (!f || openWavData(f) == 0) {
+    if (!f || wav::openData(f, SAMPLE_RATE) == 0) {
         Serial.printf("[AUDIO] %s is missing or not 16 kHz mono 16-bit WAV\n", clipPath(clip));
         return false;
     }
@@ -83,7 +50,7 @@ void playClip(Clip clip) {
         Serial.printf("[AUDIO] missing %s (run: pio run -t uploadfs)\n", path);
         return;
     }
-    uint32_t remaining = openWavData(f);
+    uint32_t remaining = wav::openData(f, SAMPLE_RATE);
     if (remaining == 0) {
         Serial.printf("[AUDIO] %s is not 16 kHz mono 16-bit WAV (run tools/convert_audio.sh)\n", path);
         return;

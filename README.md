@@ -190,6 +190,35 @@ pio device monitor                             # serial log, 115200 baud
 ./tools/run_host_tests.sh                      # logic checks, no hardware needed
 ```
 
+### Testing the audio output
+
+`gate_controller_test` is a separate bench firmware for a gate controller. It
+plays a WAV file from flash over and over, starting with a continuous 1 kHz tone.
+
+```sh
+pio run -e gate_controller_test -t uploadfs    # sounds, including the test tone
+pio run -e gate_controller_test -t upload
+pio device monitor
+```
+
+| Control | Action |
+|---|---|
+| Volume buttons, or `+` / `-` on the serial monitor | volume 0–10 (starts at 7) |
+| Foot switch, or `n` | next file |
+| `1` `2` `3` `4` | test tone, "ready", "go", "master" |
+| `p` | pause and resume |
+| `?` | list the keys and files |
+
+The serial monitor reports the file and volume every 5 s. The pins come from
+`src/gate_controller/config.h`.
+
+**The magnet stays released while the test runs**, so keep riders off the gate.
+Afterwards, put the real firmware back with `pio run -e gate_controller -t upload`.
+The sounds can stay as they are.
+
+If the monitor says `playing` but you hear nothing, check the volume, the DAC and
+amplifier power, the common ground, the three I2S wires and the speaker.
+
 ### Pairing
 
 Units that send to one specific device are paired once, from the serial monitor
@@ -495,10 +524,12 @@ src/gate_controller/    gate controller firmware, settings in config.h
 src/light_indicator/    light indicator firmware, settings in config.h
 src/countdown_timer/    timer firmware, settings in config.h
 src/check_point/        check point firmware, settings in config.h
+src/gate_controller_test/  bench test of the gate controller's audio output
 lib/gate_protocol/      gate and light messages, and the logic that decides who starts
 lib/timing_core/        check point messages, timer state machine, crossing detector
 lib/device_status/      battery monitor, status LEDs, buttons and pairing, shared by the ESP32-C3 devices
 lib/tm1637_display/     driver for the 4-digit 7-segment display
+lib/wav_file/           WAV header reader for the gate controller and its audio test
 assets/                 source audio (MP3)
 data/                   audio as flashed to the gate controller (WAV)
 tools/                  convert_audio.sh, run_host_tests.sh and the checks behind it
