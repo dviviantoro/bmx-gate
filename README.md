@@ -193,7 +193,7 @@ pio device monitor                             # serial log, 115200 baud
 ### Testing the audio output
 
 `gate_controller_test` is a separate bench firmware for a gate controller. It
-plays a WAV file from flash over and over, starting with a continuous 1 kHz tone.
+needs only the DAC, amplifier and speaker, with no buttons or foot switch.
 
 ```sh
 pio run -e gate_controller_test -t uploadfs    # sounds, including the test tone
@@ -201,23 +201,25 @@ pio run -e gate_controller_test -t upload
 pio device monitor
 ```
 
-| Control | Action |
-|---|---|
-| Volume buttons, or `+` / `-` on the serial monitor | volume 0–10 (starts at 7) |
-| Foot switch, or `n` | next file |
-| `1` `2` `3` `4` | test tone, "ready", "go", "master" |
-| `p` | pause and resume |
-| `?` | list the keys and files |
+It plays every sound at volume 1, then all of them again one step louder, up to
+volume 10, and then starts over:
 
-The serial monitor reports the file and volume every 5 s. The pins come from
-`src/gate_controller/config.h`.
+1. test tone (1 kHz, 2 s)
+2. "ready"
+3. "go"
+4. "master"
+
+One volume step takes about 16 s and the whole run under 3 minutes. The serial
+monitor shows the volume and file being played. The pins and the volume curve
+are the same as in the real firmware.
 
 **The magnet stays released while the test runs**, so keep riders off the gate.
 Afterwards, put the real firmware back with `pio run -e gate_controller -t upload`.
 The sounds can stay as they are.
 
-If the monitor says `playing` but you hear nothing, check the volume, the DAC and
-amplifier power, the common ground, the three I2S wires and the speaker.
+Volume 1 is very quiet. If the monitor shows the volume going up but you still
+hear nothing, check the DAC and amplifier power, the common ground, the three I2S
+wires and the speaker.
 
 ### Pairing
 
