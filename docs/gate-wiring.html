@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Step 6 · Gate controller: wire it · BMX Gate build guide</title>
+<meta name="description" content="Wire the gate controller on an ESP32-C3 Super Mini: audio, pedal, volume buttons, level converter, status LEDs, RS-485, battery sense and MOSFET, in stages with checks.">
+<link rel="stylesheet" href="site/style.css">
+<script src="site/site.js" defer></script>
+</head>
+<body data-page="gate-wiring">
+<header class="top">
+  <a class="brand" href="index.html">BMX Gate <span>build guide</span></a>
+  <button class="menu" type="button" aria-expanded="false" aria-controls="steps">Steps</button>
+</header>
+<div class="layout">
+<nav id="steps" aria-label="Steps"><a href="index.html">Guide home</a></nav>
+<main>
+
+<p class="kicker">Step 6 of 10 · gate controller second</p>
+<h1>Gate controller: wire it</h1>
+<p class="lead">The gate controller reads the pedal, plays the sounds, switches the magnet, watches the battery and talks to the other gate. Build it in stages and check each one, with the <strong>magnet left disconnected</strong> until step 9.</p>
+
+<ul class="meta">
+  <li><b>Needs:</b> the <a href="materials.html#gate">gate controller parts</a>, multimeter</li>
+  <li><b>Do twice:</b> once for each gate</li>
+</ul>
+
+<div class="callout stop">
+  <span class="title">One USB rule</span>
+  <strong>Never connect USB-C while the board's 5V pin is powered from the stepdown.</strong>
+  Disconnect the stepdown's 5 V from the 5V pin (a removable jumper is handy) before you plug in USB-C to flash or read the log. Keep the grounds joined.
+</div>
+
+<h2 id="diagram">The wiring</h2>
+<figure>
+  <a href="gate-controller-wiring.png"><img src="gate-controller-wiring.png" alt="Gate controller wiring on the ESP32-C3 Super Mini, with the pins on both sides and the four-channel logic level converter below" width="1800"></a>
+  <figcaption>Gate controller wiring. Click for the full-size image, or open the <a href="gate-controller-wiring.svg">SVG</a>. The board is shown from the <strong>component side</strong>, USB-C at the top. Suppliers vary, so check each pin against the labels on your board.</figcaption>
+</figure>
+
+<h2 id="pins">Pins</h2>
+<div class="table-wrap"><table>
+  <thead><tr><th>Signal</th><th>Pin</th><th>Wiring</th></tr></thead>
+  <tbody>
+    <tr><td>Battery voltage</td><td>GPIO0</td><td>Divider from the switched 12 V: 100k on top, 20k to GND, 100 nF across the 20k</td></tr>
+    <tr><td>RS-485 DI</td><td>GPIO1</td><td>Through level converter channel 2</td></tr>
+    <tr><td>Volume up</td><td>GPIO2</td><td>Button to GND, 10k pull-up to 3.3 V</td></tr>
+    <tr><td>Foot switch</td><td>GPIO3</td><td>HIGH = pressed, external 10k pull-down</td></tr>
+    <tr><td>MOSFET gate</td><td>GPIO4</td><td>Direct. HIGH = gate held, LOW = gate drops. Add a pull-down.</td></tr>
+    <tr><td>I2S BCLK / LRC / DIN</td><td>GPIO5 / GPIO6 / GPIO10</td><td>Direct to the DAC</td></tr>
+    <tr><td>Status LED data</td><td>GPIO7</td><td>Through level converter channel 1</td></tr>
+    <tr><td>Volume down</td><td>GPIO8</td><td>Button to GND, 10k pull-up to 3.3 V</td></tr>
+    <tr><td>RS-485 RO</td><td>GPIO20</td><td>Through level converter channel 3</td></tr>
+    <tr><td>RS-485 DE + RE (optional)</td><td>GPIO21</td><td>Through level converter channel 4. Enable <code>DE_485</code> in <code>config.h</code>.</td></tr>
+  </tbody>
+</table></div>
+<p>All of these are set in <a href="https://github.com/dviviantoro/bmx-gate/blob/production-restructure/src/gate_controller/config.h"><code>src/gate_controller/config.h</code></a>. If you wire a different pin, change it there and flash again. The three I2S pins can be moved to any free GPIO.</p>
+
+<div class="callout warn">
+  <span class="title">Boot pins</span>
+  GPIO2 and GPIO8 (the volume buttons) and GPIO9 (BOOT) affect how the board starts.
+  <strong>Do not hold a volume button while powering up or resetting.</strong>
+</div>
+
+<h2 id="build">Build it in stages</h2>
+<ol class="proc">
+  <li>
+    <strong>The board on USB only</strong>
+    <p>Power the ESP32-C3 from USB-C, with nothing else connected.</p>
+    <div class="callout ok"><span class="title">Check</span>The 3V3 pin reads <strong>3.3 V</strong>. The board's LED or power light comes on.</div>
+  </li>
+
+  <li>
+    <strong>Audio: DAC, amplifier and speaker</strong>
+    <p>Wire BCLK to GPIO5, LRC to GPIO6 and DIN to GPIO10. Give the DAC and amplifier their power and a common ground, and connect the speaker.</p>
+    <div class="callout ok"><span class="title">Check</span>You test the sound in <a href="gate-audio.html">step 7</a>. For now, make sure the amplifier's supply and the ESP32-C3's ground are joined.</div>
+  </li>
+
+  <li>
+    <strong>Pedal and volume buttons</strong>
+    <p><strong>Foot switch:</strong> one side to 3.3 V, the other side to GPIO3, with a 10 kΩ from GPIO3 to GND. The pin reads LOW when idle and HIGH when pressed.</p>
+    <p><strong>Volume up and down:</strong> each button between its pin (GPIO2 or GPIO8) and GND, with a 10 kΩ from the pin to 3.3 V. The pin reads HIGH when idle and LOW when pressed.</p>
+    <div class="callout ok"><span class="title">Check</span>GPIO3 reads 0 V idle and 3.3 V while the pedal is pressed. GPIO2 and GPIO8 read 3.3 V idle and 0 V while their button is pressed.</div>
+  </li>
+
+  <li>
+    <strong>Level converter and status LEDs</strong>
+    <p>Connect the converter's LV to the board's 3V3 pin, HV to the 5 V rail, and both GND pins to ground. Then:</p>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Channel</th><th>3.3 V side</th><th>5 V side</th><th>Direction</th></tr></thead>
+      <tbody>
+        <tr><td>1</td><td>GPIO7</td><td>Status LED DIN, with a 2.2 kΩ from HV1 to 5 V</td><td>to 5 V</td></tr>
+        <tr><td>2</td><td>GPIO1</td><td>RS-485 module DI</td><td>to 5 V</td></tr>
+        <tr><td>3</td><td>GPIO20</td><td>RS-485 module RO</td><td>to 3.3 V</td></tr>
+        <tr><td>4</td><td>GPIO21</td><td>RS-485 DE + RE (optional)</td><td>to 5 V</td></tr>
+      </tbody>
+    </table></div>
+    <p>Connect the three WS2818 LEDs in a chain (DOUT to DIN), powered from 5 V. In order, they show: <strong>1 battery</strong>, <strong>2 light indicator link</strong>, <strong>3 gate state</strong>.</p>
+    <div class="callout ok"><span class="title">Check</span>LV reads 3.3 V and HV reads 5 V. At power-up the three LEDs show red, then green, then blue. If red and green are swapped, change <code>STATUS_LED_ORDER</code> to <code>NEO_RGB</code>.</div>
+    <div class="callout note">Like the light indicator, this data line is marginal on a BSS138-type converter board. If the LEDs flicker or stay dark, use a 74AHCT125 for this channel (not tested here).</div>
+  </li>
+
+  <li>
+    <strong>RS-485 module</strong>
+    <p>Power the module from 5 V and join its ground. Connect DI and RO through channels 2 and 3 as in the table. The wiring assumes a <strong>5 V module</strong>, so channel 3 keeps its 5 V output off the ESP32-C3.</p>
+    <p>If the module does <em>not</em> switch direction by itself, also wire DE and RE together to channel 4 and enable <code>DE_485</code> in <code>config.h</code>. On a module without automatic direction, RS-485 transmit may be enabled while the board boots, which can disturb the other gate; an automatic module avoids that.</p>
+    <p>Leave the A and B terminals free. You connect them to the other gate in <a href="integration.html">step 9</a>.</p>
+  </li>
+
+  <li>
+    <strong>Battery sense</strong>
+    <p>From the <strong>switched 12 V</strong>: 100 kΩ to a node, from the node 20 kΩ to GND, 100 nF across the 20 kΩ, and the node to GPIO0.</p>
+    <div class="callout ok"><span class="title">Check</span>With a 12.6 V pack the node reads about <strong>2.1 V</strong>. The divider assumes a battery up to about 16 V. <strong>Never connect a higher voltage to it.</strong></div>
+  </li>
+
+  <li>
+    <strong>The MOSFET, last</strong>
+    <p>GPIO4 goes to the MOSFET's gate input, with a pull-down on the gate so the magnet is not held by a floating pin. The MOSFET switches the 12 V coil to ground. Fit the flyback diode across the coil, cathode to +12 V.</p>
+    <div class="callout warn">
+      <span class="title">Leave the magnet disconnected for now</span>
+      On the bench, use a 12 V lamp as a stand-in load. Check that your MOSFET module switches fully from a 3.3 V signal. You test the polarity in <a href="gate-flash.html">step 8</a>.
+    </div>
+  </li>
+
+  <li>
+    <strong>Power path</strong>
+    <p>The block diagram of the power: USB-C or a 12 V supply (through a 12 V → 5 V stepdown) feeds the 5 V → 12 V charger and the 12 V battery. The switch makes the <strong>switched 12 V</strong>. That feeds the MOSFET and a 12 V → 5 V stepdown for the 5 V rail. Join all grounds.</p>
+    <figure>
+      <img src="site/img/power.svg" alt="Power path: USB-C and a 12 V supply feed the charger and the battery, the switch makes the switched 12 V rail, which feeds the MOSFET and magnet, the 12 to 5 V stepdown and the battery divider." width="900" height="400">
+      <figcaption>Power path of one gate controller. Redrawn from the project's block diagram.</figcaption>
+    </figure>
+  </li>
+</ol>
+
+<h2 id="done">Done when</h2>
+<ul class="check">
+  <li><label><input type="checkbox"><span>The board runs from USB with 3V3 at 3.3 V</span></label></li>
+  <li><label><input type="checkbox"><span>BCLK, LRC and DIN are on GPIO5, GPIO6 and GPIO10 and the amplifier is powered</span></label></li>
+  <li><label><input type="checkbox"><span>The pedal and both volume buttons read as expected</span></label></li>
+  <li><label><input type="checkbox"><span>The level converter reads 3.3 V and 5 V, and the three status LEDs show red, green, blue at power-up</span></label></li>
+  <li><label><input type="checkbox"><span>The RS-485 module is wired through channels 2 and 3, with A and B left free</span></label></li>
+  <li><label><input type="checkbox"><span>The battery divider reads about 2.1 V at 12.6 V</span></label></li>
+  <li><label><input type="checkbox"><span>The MOSFET has a gate pull-down and a flyback diode, and the magnet is <strong>not</strong> connected</span></label></li>
+  <li><label><input type="checkbox"><span>I know how to disconnect the stepdown from the 5V pin before using USB-C</span></label></li>
+</ul>
+<p class="progress"></p>
+
+<div class="pager"></div>
+<footer class="site">BMX Gate build guide · <a href="https://github.com/dviviantoro/bmx-gate">source on GitHub</a> · <a href="https://github.com/dviviantoro/bmx-gate/blob/production-restructure/README.md">README</a></footer>
+</main>
+</div>
+</body>
+</html>

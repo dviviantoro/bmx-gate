@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Step 4 · Light indicator: wire it · BMX Gate build guide</title>
+<meta name="description" content="Wire the light indicator: ESP-01, 3.3 V regulator, logic level converter and four 12-LED rings, with voltage checks at every stage.">
+<link rel="stylesheet" href="site/style.css">
+<script src="site/site.js" defer></script>
+</head>
+<body data-page="light-wiring">
+<header class="top">
+  <a class="brand" href="index.html">BMX Gate <span>build guide</span></a>
+  <button class="menu" type="button" aria-expanded="false" aria-controls="steps">Steps</button>
+</header>
+<div class="layout">
+<nav id="steps" aria-label="Steps"><a href="index.html">Guide home</a></nav>
+<main>
+
+<p class="kicker">Step 4 of 10 · light indicator first</p>
+<h1>Light indicator: wire it</h1>
+<p class="lead">The light indicator waits for "go" from its gate controller, then lights four rings one after another: red, yellow, yellow, green. Build the circuit and check its voltages before you flash anything.</p>
+
+<ul class="meta">
+  <li><b>Needs:</b> the <a href="materials.html#light">light indicator parts</a>, soldering iron, multimeter</li>
+  <li><b>Do twice:</b> once for each gate</li>
+</ul>
+
+<div class="callout stop">
+  <span class="title">The ESP-01 is a 3.3 V part</span>
+  Never connect 5 V to any ESP-01 pin. Its supply, EN, RST and GPIO0 all go to <strong>3.3 V</strong>. The 5 V side of this circuit is only the rings and the 5 V side of the level converter.
+</div>
+
+<h2 id="diagram">The wiring</h2>
+<figure>
+  <a href="light-indicator-wiring.png"><img src="light-indicator-wiring.png" alt="Light indicator wiring: the ESP-01 with its header pins, a 4-channel level converter using channel 1, and four LED rings chained in series" width="1800"></a>
+  <figcaption>Light indicator wiring. Click for the full-size image, or open the <a href="light-indicator-wiring.svg">SVG</a>. The ESP-01 is drawn from the component side with the antenna on the left.</figcaption>
+</figure>
+
+<p>The ESP-01 in the drawing is a diagram, not a photo. Its header follows this pinout:</p>
+<figure>
+  <img src="images/esp01-pinout-mischianti.png" alt="ESP-01 pinout: 3V3, GND, RX, TX, GPIO0, GPIO2, EN and RST" width="700">
+  <figcaption>ESP-01 pinout by <a href="https://www.mischianti.org">mischianti.org</a>, licensed CC BY-NC-ND and shown unmodified.</figcaption>
+</figure>
+
+<h2 id="signals">Connections</h2>
+<div class="table-wrap"><table>
+  <thead><tr><th>ESP-01 pin</th><th>Connect to</th></tr></thead>
+  <tbody>
+    <tr><td>3V3</td><td>3.3 V regulator output (500 mA or more)</td></tr>
+    <tr><td>GND</td><td>Common ground</td></tr>
+    <tr><td>GPIO2</td><td>Level converter <strong>LV1</strong>. No pull-down: this pin must be HIGH while the board boots.</td></tr>
+    <tr><td>EN (CH_PD)</td><td>10 kΩ to 3.3 V</td></tr>
+    <tr><td>RST</td><td>10 kΩ to 3.3 V</td></tr>
+    <tr><td>GPIO0</td><td>10 kΩ to 3.3 V, plus a jumper or push button to GND (flash mode, step 5)</td></tr>
+    <tr><td>TX (GPIO1), RX (GPIO3)</td><td>Header for the USB-to-serial adapter. Adapter TX goes to ESP-01 RX, adapter RX to ESP-01 TX.</td></tr>
+  </tbody>
+</table></div>
+
+<div class="table-wrap"><table>
+  <thead><tr><th>Level converter pin</th><th>Connect to</th></tr></thead>
+  <tbody>
+    <tr><td>LV</td><td>3.3 V from the regulator</td></tr>
+    <tr><td>HV</td><td>5 V supply</td></tr>
+    <tr><td>GND (both)</td><td>Common ground</td></tr>
+    <tr><td>LV1</td><td>ESP-01 GPIO2</td></tr>
+    <tr><td>HV1</td><td>2.2 kΩ to 5 V, then 330 Ω in series to ring 1 DIN</td></tr>
+    <tr><td>Channels 2 to 4</td><td>Not used</td></tr>
+  </tbody>
+</table></div>
+
+<p><strong>Rings.</strong> Four 12-LED rings, 48 LEDs in total, chained DOUT to DIN. Each ring gets its own 5 V and GND from the supply (3 A or more), with a 1000 µF capacitor close to ring 1.</p>
+<div class="table-wrap"><table>
+  <thead><tr><th>Ring</th><th>Lights</th><th>LEDs</th></tr></thead>
+  <tbody>
+    <tr><td>1 (first in the chain)</td><td><span class="dot red"></span>red</td><td class="n">0–11</td></tr>
+    <tr><td>2</td><td><span class="dot yellow"></span>yellow</td><td class="n">12–23</td></tr>
+    <tr><td>3</td><td><span class="dot yellow"></span>yellow</td><td class="n">24–35</td></tr>
+    <tr><td>4</td><td><span class="dot green"></span>green</td><td class="n">36–47</td></tr>
+  </tbody>
+</table></div>
+<p>The colors come from the position in the chain, not from the rings themselves, so connect them in this order.</p>
+
+<h2 id="build">Build it in stages</h2>
+<ol class="proc">
+  <li>
+    <strong>The 3.3 V supply</strong>
+    <p>Connect the regulator to the 5 V supply and ground. Power it with nothing else attached.</p>
+    <div class="callout ok"><span class="title">Check</span>Multimeter on the regulator output: <strong>3.2 to 3.4 V</strong>. If not, stop and fix it before the ESP-01 sees it.</div>
+  </li>
+  <li>
+    <strong>The ESP-01</strong>
+    <p>Solder or plug the ESP-01 into its header. Wire 3V3, GND and the three 10 kΩ pull-ups (EN, RST, GPIO0). Add the jumper or button from GPIO0 to GND, <strong>open</strong> for now. Bring TX, RX and GND out to a 3-pin header for the serial adapter.</p>
+    <div class="callout warn"><span class="title">Power the ESP-01 from the regulator</span>The radio draws short bursts of current. Many USB-to-serial adapters cannot supply that from their 3V3 pin. Connect only TX, RX and GND from the adapter, and let the regulator supply the ESP-01.</div>
+    <div class="callout ok"><span class="title">Check</span>With 5 V applied: 3V3 pin of the ESP-01 reads 3.3 V, and EN, RST and GPIO0 each read 3.3 V.</div>
+  </li>
+  <li>
+    <strong>The level converter</strong>
+    <p>Connect LV to 3.3 V, HV to 5 V and both GND pins to ground. Wire ESP-01 GPIO2 to LV1. On the HV1 side, wire the 2.2 kΩ pull-up to 5 V and the 330 Ω series resistor, and leave the end of the 330 Ω free for now.</p>
+    <div class="callout ok"><span class="title">Check</span>LV pin reads 3.3 V and HV pin reads 5 V. HV1 reads close to 5 V when idle.</div>
+  </li>
+  <li>
+    <strong>The rings</strong>
+    <p>Chain DOUT of ring 1 to DIN of ring 2, then 2 to 3, then 3 to 4. Wire each ring's 5 V and GND to the supply, and put the 1000 µF capacitor across 5 V and GND next to ring 1 (longer lead to +5 V). Finally connect the 330 Ω from HV1 to ring 1 <strong>DIN</strong>.</p>
+    <div class="callout ok"><span class="title">Check, with the supply off</span>No short between 5 V and ground, and none between 5 V and 3.3 V. Ring 1 DIN is joined to the 330 Ω, not to DOUT.</div>
+  </li>
+</ol>
+
+<div class="callout note">
+  <span class="title">If the data line misbehaves later</span>
+  The converter board's data channel is marginal for the fast LED signal. The 2.2 kΩ pull-up helps. If the rings flicker, stay dark or show wrong colors in step 5, replace channel 1 with a <strong>74AHCT125</strong> buffer powered from 5 V.
+  Neither option has been tested on this hardware.
+</div>
+
+<h2 id="done">Done when</h2>
+<ul class="check">
+  <li><label><input type="checkbox"><span>The regulator reads 3.2 to 3.4 V</span></label></li>
+  <li><label><input type="checkbox"><span>EN, RST and GPIO0 sit at 3.3 V, and the GPIO0 jumper is open</span></label></li>
+  <li><label><input type="checkbox"><span>GPIO2 goes only to LV1, with no pull-down</span></label></li>
+  <li><label><input type="checkbox"><span>The four rings are chained in order, each with 5 V and GND, with the 1000 µF capacitor at ring 1</span></label></li>
+  <li><label><input type="checkbox"><span>No shorts between 5 V, 3.3 V and ground</span></label></li>
+  <li><label><input type="checkbox"><span>The serial adapter header (TX, RX, GND) is ready</span></label></li>
+</ul>
+<p class="progress"></p>
+
+<div class="pager"></div>
+<footer class="site">BMX Gate build guide · <a href="https://github.com/dviviantoro/bmx-gate">source on GitHub</a> · <a href="https://github.com/dviviantoro/bmx-gate/blob/production-restructure/README.md">README</a></footer>
+</main>
+</div>
+</body>
+</html>

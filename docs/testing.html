@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Step 10 · Real testing · BMX Gate build guide</title>
+<meta name="description" content="Checklists for testing the BMX start gate on real hardware with no rider: power, audio, lights, start logic, failure behavior and synchronization.">
+<link rel="stylesheet" href="site/style.css">
+<script src="site/site.js" defer></script>
+</head>
+<body data-page="testing">
+<header class="top">
+  <a class="brand" href="index.html">BMX Gate <span>build guide</span></a>
+  <button class="menu" type="button" aria-expanded="false" aria-controls="steps">Steps</button>
+</header>
+<div class="layout">
+<nav id="steps" aria-label="Steps"><a href="index.html">Guide home</a></nav>
+<main>
+
+<p class="kicker">Step 10 of 10 · finish</p>
+<h1>Real testing</h1>
+<p class="lead">Everything so far ran on a computer or on a bench. This step tests the real thing. Run <strong>all of it with no rider on the gate</strong>. Your ticks are remembered in this browser.</p>
+
+<div class="callout stop">
+  <span class="title">No rider until you have decided it is safe</span>
+  The firmware and this guide have not been run on hardware before. Treat every item below as a real question. A failed item is information, not a nuisance.
+  Read the <a href="reference.html#safety">safety notes</a> first, and decide for yourself what level of testing a rider needs.
+</div>
+
+<p class="progress"></p>
+
+<h2 id="power">A. Power and battery</h2>
+<ul class="check">
+  <li><label><input type="checkbox"><span>What the gate does at power-up, power loss and reset is understood and acceptable (it <strong>drops</strong> when the magnet loses power)</span></label></li>
+  <li><label><input type="checkbox"><span>Repeated starts on battery, with the magnet connected, cause no resets and no brown-outs</span></label></li>
+  <li><label><input type="checkbox"><span>The battery voltage shown in the log matches a multimeter (see calibration below)</span></label></li>
+  <li><label><input type="checkbox"><span>LED 1 shows green, yellow and red at sensible battery levels for your pack</span></label></li>
+</ul>
+
+<h3 id="battery">Calibrating the battery reading</h3>
+<ol>
+  <li>Disconnect the stepdown's output from the board's 5V pin. Leave the battery divider and the grounds connected.</li>
+  <li>Connect USB-C to the computer and open the serial monitor.</li>
+  <li>The log prints <code>[BATTERY] 12.31 V</code> every 30 s. Measure the switched 12 V with a multimeter at the same time.</li>
+  <li>Set <code>BAT_CALIBRATION</code> in <code>config.h</code> to <em>its current value × multimeter volts ÷ logged volts</em>, then flash again.</li>
+</ol>
+<p>The color thresholds assume a 3S lithium-ion pack (12.6 V full). Voltage sags under load and rises while charging, so they are approximate. Change <code>BAT_*_V</code> for other batteries.</p>
+
+<h2 id="gate">B. Magnet and gate</h2>
+<ul class="check">
+  <li><label><input type="checkbox"><span>The MOSFET polarity is right: the gate is held after boot and drops at "go"</span></label></li>
+  <li><label><input type="checkbox"><span>The magnet energizes again about 4 s after "go" and holds the gate</span></label></li>
+  <li><label><input type="checkbox"><span>The gate drops cleanly and nothing sticks, with no rider</span></label></li>
+  <li><label><input type="checkbox"><span>You have decided about a mechanical lock for when the controller is off or resetting</span></label></li>
+</ul>
+
+<h2 id="audio">C. Audio</h2>
+<ul class="check">
+  <li><label><input type="checkbox"><span>"Ready", "go" and "master" all play, and the "ready" voice is clear at the gate</span></label></li>
+  <li><label><input type="checkbox"><span>The volume buttons change the level, and the level survives a power cycle</span></label></li>
+  <li><label><input type="checkbox"><span>With the volume at 0, a start still works but is silent. Know this before a race</span></label></li>
+  <li><label><input type="checkbox"><span>With a sound file removed on purpose, the controller refuses to start and its gate stays held (build the sound image without one file and upload it, then upload the full set again afterward)</span></label></li>
+</ul>
+
+<h2 id="lights">D. Light indicators</h2>
+<ul class="check">
+  <li><label><input type="checkbox"><span>Each gate controller is paired with <strong>its own</strong> light indicator</span></label></li>
+  <li><label><input type="checkbox"><span>At "go" each light runs red, yellow, yellow, green, 0.1 s apart, then goes off 5 s after green</span></label></li>
+  <li><label><input type="checkbox"><span>All 48 LEDs per light show the right color, with no flicker, over at least 20 runs</span></label></li>
+  <li><label><input type="checkbox"><span>LED 2 turns red when the light indicator is switched off, and green again when it is back</span></label></li>
+  <li><label><input type="checkbox"><span>The light is visible from where the riders will be, in the real daylight</span></label></li>
+</ul>
+
+<h2 id="logic">E. Start logic</h2>
+<ul class="check">
+  <li><label><input type="checkbox"><span>Holding a pedal for 0.5 s starts <strong>both</strong> gates, from gate 1</span></label></li>
+  <li><label><input type="checkbox"><span>The same from gate 2</span></label></li>
+  <li><label><input type="checkbox"><span>A short tap on the pedal (under 0.5 s) starts nothing</span></label></li>
+  <li><label><input type="checkbox"><span>Holding both pedals together still gives one start, and both gates drop together. The tie limit in <a href="simulation.html#tie">step 3</a> applies: repeat this several times and write down how often the gates drop apart</span></label></li>
+  <li><label><input type="checkbox"><span>The pedal must be released before another run can start</span></label></li>
+  <li><label><input type="checkbox"><span>LED 3 shows white on the controller that started the run and blue on the one that followed</span></label></li>
+</ul>
+
+<h2 id="failure">F. When things go wrong</h2>
+<ul class="check">
+  <li><label><input type="checkbox"><span><strong>RS-485 unplugged:</strong> LED 3 turns yellow on both, and each pedal starts <strong>only its own</strong> gate. The gates are no longer synchronized. Plug it back in and LED 3 turns green</span></label></li>
+  <li><label><input type="checkbox"><span><strong>Light indicator off:</strong> the gate still drops and its sound plays; the light stays dark</span></label></li>
+  <li><label><input type="checkbox"><span><strong>One controller off:</strong> the other still starts its own gate, alone</span></label></li>
+</ul>
+
+<h2 id="sync">G. Do the gates drop together?</h2>
+<p>The simulation shows that the <em>messages</em> arrive within a few milliseconds when the link is clean. Only a measurement shows what the <em>gates</em> do, because each magnet releases in its own time.</p>
+<ol>
+  <li>Set a phone to slow-motion video at the highest rate it has (120 or 240 frames per second).</li>
+  <li>Film both gates in one frame and start a run.</li>
+  <li>Step through the video frame by frame. Find the first frame where each gate moves. The difference in frames is the difference in time: one frame is 8.3 ms at 120 fps, or 4.2 ms at 240 fps.</li>
+  <li>Repeat at least 10 times. Write the results down.</li>
+</ol>
+<ul class="check">
+  <li><label><input type="checkbox"><span>I measured the gap between the two gates over at least 10 starts</span></label></li>
+  <li><label><input type="checkbox"><span>The gap is small enough for me, and about the same every time</span></label></li>
+  <li><label><input type="checkbox"><span>If one gate is always first, I looked at the magnet and release mechanism of the other, not only at the electronics</span></label></li>
+</ul>
+
+<h2 id="soak">H. Soak</h2>
+<ul class="check">
+  <li><label><input type="checkbox"><span>50 starts in a row, alternating pedals, with no reset, no missed light, no stuck gate</span></label></li>
+  <li><label><input type="checkbox"><span>The battery still reads sensibly afterwards</span></label></li>
+</ul>
+
+<h2 id="sign-off">Finishing</h2>
+<div class="callout warn">
+  <span class="title">This is a hobby build</span>
+  Passing this list does not make the system certified or safe for riders. It means you tested the behaviors this guide knows about.
+  If something surprised you, change <code>config.h</code> or the wiring, flash again, and repeat the affected checks. If you find a firmware problem, open an issue in the <a href="https://github.com/dviviantoro/bmx-gate/issues">GitHub project</a>.
+</div>
+
+<div class="pager"></div>
+<footer class="site">BMX Gate build guide · <a href="https://github.com/dviviantoro/bmx-gate">source on GitHub</a> · <a href="https://github.com/dviviantoro/bmx-gate/blob/production-restructure/README.md">README</a></footer>
+</main>
+</div>
+</body>
+</html>

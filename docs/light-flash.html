@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Step 5 · Light indicator: flash it and note its MAC · BMX Gate build guide</title>
+<meta name="description" content="Flash the light indicator firmware to the ESP-01 and read the MAC address it prints, which the gate controller needs in step 8.">
+<link rel="stylesheet" href="site/style.css">
+<script src="site/site.js" defer></script>
+</head>
+<body data-page="light-flash">
+<header class="top">
+  <a class="brand" href="index.html">BMX Gate <span>build guide</span></a>
+  <button class="menu" type="button" aria-expanded="false" aria-controls="steps">Steps</button>
+</header>
+<div class="layout">
+<nav id="steps" aria-label="Steps"><a href="index.html">Guide home</a></nav>
+<main>
+
+<p class="kicker">Step 5 of 10 · light indicator first</p>
+<h1>Light indicator: flash it and note its MAC</h1>
+<p class="lead">Put the firmware on the ESP-01, watch the rings run their start-up test, and write down the MAC address the board prints. You need that address in step 8.</p>
+
+<ul class="meta">
+  <li><b>Needs:</b> step 4 built, the 3.3 V serial adapter, step 2 done</li>
+  <li><b>Do twice:</b> once for each light indicator</li>
+</ul>
+
+<h2 id="flash">Flash it</h2>
+<ol class="proc">
+  <li>
+    <strong>Connect the serial adapter</strong>
+    <p>Adapter <strong>TX → ESP-01 RX</strong>, adapter <strong>RX → ESP-01 TX</strong>, adapter GND to the common ground. Do not connect the adapter's 3V3 or 5V pin. Plug the adapter into the computer, then find its port:</p>
+    <pre class="cmd"><code>pio device list</code></pre>
+  </li>
+  <li>
+    <strong>Enter flash mode</strong>
+    <p>Close the GPIO0 jumper (GPIO0 to GND), then power the light indicator, or tap RST to GND for a moment if it is already powered. The ESP-01 now waits for new firmware instead of running the old one.</p>
+  </li>
+  <li>
+    <strong>Upload</strong>
+    <pre class="cmd"><code>pio run -e light_indicator -t upload</code></pre>
+    <p>If you have more than one serial port, name the right one:</p>
+    <pre class="cmd"><code>pio run -e light_indicator -t upload --upload-port /dev/cu.usbserial-1410</code></pre>
+    <pre class="out" data-label="Expected (abbreviated)"><code>Connecting....
+Chip is ESP8266EX
+...
+========================= [SUCCESS] Took … seconds =========================</code></pre>
+  </li>
+  <li>
+    <strong>Leave flash mode</strong>
+    <p>Open the GPIO0 jumper, then power-cycle the light indicator (or tap RST to GND). It now boots the firmware you just uploaded.</p>
+  </li>
+</ol>
+
+<h2 id="mac">Read and note the MAC address</h2>
+<ol class="proc">
+  <li>
+    <strong>Open the serial monitor</strong>
+    <p>Start it right before the power-cycle in the previous step, or open it and then tap RST to GND.</p>
+    <pre class="cmd"><code>pio device monitor -e light_indicator</code></pre>
+  </li>
+  <li>
+    <strong>Watch the rings</strong>
+    <p>Shortly after boot the rings run a start-up test: ring 1 <span class="dot red"></span>red, ring 2 <span class="dot yellow"></span>yellow, ring 3 <span class="dot yellow"></span>yellow, ring 4 <span class="dot green"></span>green, 0.3 s each, then all off. That test proves the wiring, the level converter and the chain order.</p>
+  </li>
+  <li>
+    <strong>Find the MAC line</strong>
+    <pre class="out" data-label="Serial monitor"><code>[BOOT] light indicator, MAC <span class="hl">AA:BB:CC:11:22:33</span>
+[BOOT] on its gate controller's serial monitor type: pair &lt;this MAC&gt;</code></pre>
+    <p>The six pairs of characters are this module's address. <strong>Yours will differ</strong> from the example. A few garbled characters before it are normal: the ESP8266 prints its boot messages at another speed.</p>
+  </li>
+  <li>
+    <strong>Write it down</strong>
+    <p>Put a sticker on the module or its case with the address, and note which gate it belongs to. Step 8 asks for it.</p>
+    <div class="callout warn">
+      <span class="title">Keep this MAC</span>
+      Copy it exactly, with the colons. If you miss the line, tap RST to GND with the monitor open and it prints again.
+      The upload log may also show a <code>MAC:</code> line. It should match; if the two ever differ, use the one the firmware prints, because that is the address the radio uses.
+    </div>
+  </li>
+</ol>
+
+<h2 id="problems">If something is wrong</h2>
+<div class="table-wrap"><table>
+  <thead><tr><th>You see</th><th>Likely cause and fix</th></tr></thead>
+  <tbody>
+    <tr><td><code>Failed to connect</code> or the upload times out</td><td>GPIO0 was not held to GND at power-up or reset. TX and RX are swapped. The ESP-01 is not powered from the regulator.</td></tr>
+    <tr><td>Upload works but no MAC line</td><td>GPIO0 is still closed, so it is still in flash mode. Open the jumper and power-cycle.</td></tr>
+    <tr><td>Only unreadable characters</td><td>Wrong monitor speed. The project uses 115200. The first line after a reset can be garbled; the rest should be readable.</td></tr>
+    <tr><td>The rings stay dark</td><td>Check 5 V and ground at the rings, the ring chain direction (DOUT to DIN), HV1 to ring 1 DIN, LV and HV on the converter, and that GPIO2 has no pull-down.</td></tr>
+    <tr><td>Rings flicker or show wrong colors</td><td>Try the 2.2 kΩ pull-up if missing, shorten the data wire, or use the 74AHCT125. If only red and green are swapped, change <code>LED_ORDER</code> to <code>NEO_RGB</code> in <code>src/light_indicator/config.h</code> and flash again.</td></tr>
+  </tbody>
+</table></div>
+
+<p>The light indicator does nothing else on its own: it waits for "go". You will see it work in step 8, once a gate controller is paired with it.</p>
+
+<h2 id="done">Done when</h2>
+<ul class="check">
+  <li><label><input type="checkbox"><span>The upload ended with <code>SUCCESS</code></span></label></li>
+  <li><label><input type="checkbox"><span>The rings ran red, yellow, yellow, green after boot</span></label></li>
+  <li><label><input type="checkbox"><span>The MAC address is written on a sticker, with the gate it belongs to</span></label></li>
+  <li><label><input type="checkbox"><span>The GPIO0 jumper is open again</span></label></li>
+</ul>
+<p class="progress"></p>
+
+<div class="callout ok">
+  <span class="title">Next</span>
+  With the MAC in hand, build the gate controller. Repeat steps 4 and 5 for the second light indicator whenever you like: step 9 reminds you.
+</div>
+
+<div class="pager"></div>
+<footer class="site">BMX Gate build guide · <a href="https://github.com/dviviantoro/bmx-gate">source on GitHub</a> · <a href="https://github.com/dviviantoro/bmx-gate/blob/production-restructure/README.md">README</a></footer>
+</main>
+</div>
+</body>
+</html>

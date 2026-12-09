@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Step 3 · Run the simulation · BMX Gate build guide</title>
+<meta name="description" content="Simulate a BMX gate start on your computer: the real start logic of both gate controllers on a virtual RS-485 bus, with lost messages and both pedals at once.">
+<link rel="stylesheet" href="site/style.css">
+<script src="site/site.js" defer></script>
+</head>
+<body data-page="simulation">
+<header class="top">
+  <a class="brand" href="index.html">BMX Gate <span>build guide</span></a>
+  <button class="menu" type="button" aria-expanded="false" aria-controls="steps">Steps</button>
+</header>
+<div class="layout">
+<nav id="steps" aria-label="Steps"><a href="index.html">Guide home</a></nav>
+<main>
+
+<p class="kicker">Step 3 of 10</p>
+<h1>Run the simulation</h1>
+<p class="lead">Watch two gate controllers run a start on your computer, before you wire anything. You will see the messages they exchange, when each gate drops, and what happens when messages are lost.</p>
+
+<ul class="meta">
+  <li><b>Needs:</b> step 2 done, a C++ compiler</li>
+  <li><b>No hardware</b></li>
+</ul>
+
+<div class="callout note">
+  <span class="title">What is simulated</span>
+  The program uses the firmware's own start logic and its own message formatting and parsing.
+  Around them is a model of the gate controller's main loop: pedal, resend timer, bus access, ready voice, random wait and gate drop.
+  <strong>Not simulated:</strong> audio, the radio link to the light indicator, the electrical side of RS-485, the ESP-01, your wiring and the gate itself.
+  It shows that the logic is sound. It cannot show that your hardware works. That is step 10.
+</div>
+
+<h2 id="tests">1. Run the logic checks</h2>
+<pre class="cmd"><code>./tools/run_host_tests.sh</code></pre>
+<p>This compiles the firmware's message and start logic for your computer and runs its self-checks: message formats, who becomes master, repeated and lost messages, the tie-break, battery levels and address parsing. It should end with:</p>
+<pre class="out" data-label="Expected"><code>all host checks passed</code></pre>
+<p>If it does not, stop here and fix that first.</p>
+
+<h2 id="one-start">2. Watch one start</h2>
+<pre class="cmd"><code>./tools/run_simulation.sh</code></pre>
+<p>Gate A's pedal is held. Time 0 is the moment the 0.5 s hold is complete.</p>
+
+<pre class="out" data-label="Simulation output"><code>  time ms  gate  what happens
+       0  A     pedal held 0.5 s: this gate is the master, random delay 2875 ms
+       3  A     sends bmx,1a2b3c4d,S,2875,62501,
+       3  A     ready voice starts (5540 ms), then waits 2875 ms
+       6  B     follows the other gate's start
+       6  B     ready voice starts (5540 ms), then waits 2875 ms
+       9  B     sends bmx,5e6f7a8b,A,62501,
+      12  A     receives the acknowledgement: stops repeating the START
+    8418  A     GO: the gate drops, the light indicator gets "go"
+    8421  B     GO: the gate drops, the light indicator gets "go"
+   12418  A     magnet energized again, gate held
+   12421  B     magnet energized again, gate held
+
+  gate A drops at 8418 ms
+  gate B drops at 8421 ms
+  the two gates drop 3 ms apart</code></pre>
+
+<p>How to read it:</p>
+<ul>
+  <li><code>S</code> is a <strong>START</strong> message: the sender's ID, the random wait in ms, and a number that identifies this start. <code>A</code> is the <strong>acknowledgement</strong> carrying the same number. These are the real strings that cross the RS-485 wire.</li>
+  <li>The master starts its own ready voice as soon as it has sent the START. The other gate starts when it receives it, a few milliseconds later.</li>
+  <li>Both gates use the same random wait, so they drop within a few milliseconds of each other.</li>
+  <li>The magnets are energized again 4 s after the drop.</li>
+</ul>
+
+<figure>
+  <img src="site/img/timeline.svg" alt="Timeline of one start, same for both gates" width="900" height="290">
+  <figcaption>The same start, drawn as a timeline (not to scale).</figcaption>
+</figure>
+
+<h2 id="loss">3. See what a lost message does</h2>
+<p>RS-485 is a plain wire. Here half of all messages are lost, to see how the controllers cope:</p>
+<pre class="cmd"><code>./tools/run_simulation.sh --loss 50 --seed 11</code></pre>
+<pre class="out" data-label="Simulation output"><code>  time ms  gate  what happens
+       0  A     pedal held 0.5 s: this gate is the master, random delay 2614 ms
+       2  A     sends bmx,1a2b3c4d,S,2614,10137,   (lost on the bus)
+       2  A     ready voice starts (5540 ms), then waits 2614 ms
+      80  A     sends bmx,1a2b3c4d,S,2614,10137,   (lost on the bus)
+     160  A     sends bmx,1a2b3c4d,S,2614,10137,   (lost on the bus)
+     240  A     sends bmx,1a2b3c4d,S,2614,10137,   (lost on the bus)
+     320  A     sends bmx,1a2b3c4d,S,2614,10137,   (lost on the bus)
+     400  A     sends bmx,1a2b3c4d,S,2614,10137,   (lost on the bus)
+     480  A     sends bmx,1a2b3c4d,S,2614,10137,   (lost on the bus)
+     560  A     sends bmx,1a2b3c4d,S,2614,10137,
+     563  B     follows the other gate's start
+     563  B     ready voice starts (5540 ms), then waits 2614 ms
+     566  B     sends bmx,5e6f7a8b,A,10137,
+     569  A     receives the acknowledgement: stops repeating the START
+    8156  A     GO: the gate drops, the light indicator gets "go"
+    8717  B     GO: the gate drops, the light indicator gets "go"
+   12156  A     magnet energized again, gate held
+   12717  B     magnet energized again, gate held
+
+  gate A drops at 8156 ms
+  gate B drops at 8717 ms
+  the two gates drop 561 ms apart</code></pre>
+
+<p>The master repeats the START every 80 ms, up to 8 times, until the other gate confirms. Each lost message delays the other gate by 80 ms, so here gate B drops <strong>561 ms</strong> after gate A. If all 8 are lost, the master runs its gate alone. A good cable should lose almost nothing, which is why a clean RS-485 link matters for a fair start.</p>
+
+<h2 id="stats">4. Many starts at once</h2>
+<p>With <code>--runs</code> the program repeats the start many times, with a different random seed each time, and prints a summary.</p>
+<pre class="cmd"><code>./tools/run_simulation.sh --runs 5000
+./tools/run_simulation.sh --runs 5000 --loss 20</code></pre>
+
+<div class="table-wrap"><table>
+  <thead><tr><th>5000 starts, pedal A</th><th class="n">0% lost</th><th class="n">20% lost</th></tr></thead>
+  <tbody>
+    <tr><td>Gates drop within 10 ms of each other</td><td class="n">5000</td><td class="n">4007</td></tr>
+    <tr><td>11 to 100 ms apart</td><td class="n">0</td><td class="n">789</td></tr>
+    <tr><td>More than 100 ms apart</td><td class="n">0</td><td class="n">204</td></tr>
+    <tr><td>Largest gap</td><td class="n">3 ms</td><td class="n">563 ms</td></tr>
+    <tr><td>Only one gate dropped</td><td class="n">0</td><td class="n">0</td></tr>
+  </tbody>
+</table></div>
+
+<p>With a perfect link every start is within 3 ms. Even with every fifth message lost, both gates always dropped. They were just not always together.</p>
+<p>Total failure of the link (<code>--loss 100</code>) gives "only one gate dropped" every time: each gate still starts from its own pedal, with no synchronization.</p>
+
+<h2 id="tie">5. Both pedals at the same moment</h2>
+<pre class="cmd"><code>./tools/run_simulation.sh --pedal both --seed 3</code></pre>
+<pre class="out" data-label="Simulation output"><code>  time ms  gate  what happens
+       0  A     pedal held 0.5 s: this gate is the master, random delay 5560 ms
+       0  B     pedal held 0.5 s: this gate is the master, random delay 4082 ms
+       0  B     sends bmx,5e6f7a8b,S,4082,1688,
+       0  B     ready voice starts (5540 ms), then waits 4082 ms
+       3  A     receives the other gate's START and ignores it (this gate stays master)
+       6  A     sends bmx,1a2b3c4d,S,5560,5994,
+       6  A     ready voice starts (5540 ms), then waits 5560 ms
+       9  B     yields to the other gate's start
+       9  B     ready voice starts (5540 ms), then waits 5560 ms
+      12  B     sends bmx,5e6f7a8b,A,5994,
+      15  A     receives the acknowledgement: stops repeating the START
+   11106  A     GO: the gate drops, the light indicator gets "go"
+   11109  B     GO: the gate drops, the light indicator gets "go"
+   15106  A     magnet energized again, gate held
+   15109  B     magnet energized again, gate held
+
+  gate A drops at 11106 ms
+  gate B drops at 11109 ms
+  the two gates drop 3 ms apart</code></pre>
+<p>Both gates became master at once. Gate A has the lower ID, so it keeps the start. Gate B <strong>yields</strong>, restarts with gate A's random wait, and the gates still drop together. This is the tie-break.</p>
+
+<div class="callout warn">
+  <span class="title">A limit the simulation found</span>
+  The tie-break works unless the two pedals reach 0.5 s in the <strong>very same millisecond</strong>. Then the first START messages can collide,
+  and because repeats are not randomized they can collide every time. Neither gate follows the other, and the gates drop on their own random waits, up to about 4 s apart.
+  <pre class="cmd"><code>./tools/run_simulation.sh --runs 5000 --pedal both
+./tools/run_simulation.sh --runs 5000 --pedal both --offset 1
+./tools/run_simulation.sh --runs 5000 --pedal both --offset 40</code></pre>
+  <div class="table-wrap"><table>
+    <thead><tr><th>5000 starts, both pedals</th><th class="n">same ms</th><th class="n">1 ms apart</th><th class="n">40 ms apart</th></tr></thead>
+    <tbody>
+      <tr><td>Within 10 ms of each other</td><td class="n">3972</td><td class="n">4217</td><td class="n">5000</td></tr>
+      <tr><td>11 to 100 ms apart</td><td class="n">65</td><td class="n">783</td><td class="n">0</td></tr>
+      <tr><td>More than 100 ms apart</td><td class="n">963</td><td class="n">0</td><td class="n">0</td></tr>
+      <tr><td>Largest gap</td><td class="n">3912 ms</td><td class="n">82 ms</td><td class="n">3 ms</td></tr>
+    </tbody>
+  </table></div>
+  Two people pressing their pedals within a millisecond of each other is unlikely, but it can happen, and the gates then drop apart without any warning.
+  This is a result from the model, not from hardware, and the firmware has not been changed to remove it. Treat "both pedals at once" as something to test in <a href="testing.html">step 10</a>.
+</div>
+
+<h2 id="options">Options</h2>
+<div class="table-wrap"><table>
+  <thead><tr><th>Option</th><th>Meaning</th></tr></thead>
+  <tbody>
+    <tr><td><code>--pedal a|b|both</code></td><td>Which pedal is held. Gate A has the lower ID. Default <code>a</code>.</td></tr>
+    <tr><td><code>--loss PERCENT</code></td><td>Chance that a message on the bus is lost. Default 0.</td></tr>
+    <tr><td><code>--seed N</code></td><td>Random seed, to repeat a run exactly. Default 1.</td></tr>
+    <tr><td><code>--offset MS</code></td><td>With <code>--pedal both</code>: how many ms later pedal B reaches 0.5 s. Default 0.</td></tr>
+    <tr><td><code>--runs N</code></td><td>Print a summary of N starts instead of one timeline.</td></tr>
+  </tbody>
+</table></div>
+
+<h2 id="done">Done when</h2>
+<ul class="check">
+  <li><label><input type="checkbox"><span><code>./tools/run_host_tests.sh</code> ends with <code>all host checks passed</code></span></label></li>
+  <li><label><input type="checkbox"><span>You ran one start and can find the START, the acknowledgement and the two <code>GO</code> lines</span></label></li>
+  <li><label><input type="checkbox"><span>You saw a lost message delay the second gate by 80 ms per lost START</span></label></li>
+  <li><label><input type="checkbox"><span>You read the tie limit and will test "both pedals" in step 10</span></label></li>
+</ul>
+<p class="progress"></p>
+
+<div class="pager"></div>
+<footer class="site">BMX Gate build guide · <a href="https://github.com/dviviantoro/bmx-gate">source on GitHub</a> · <a href="https://github.com/dviviantoro/bmx-gate/blob/production-restructure/README.md">README</a></footer>
+</main>
+</div>
+</body>
+</html>

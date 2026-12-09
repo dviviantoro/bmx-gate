@@ -10,6 +10,10 @@ a number: **all units of a kind run the same firmware**.
 | Timing | Countdown timer | ESP32-C3 Super Mini | `src/countdown_timer/` |
 | Timing | Check point | ESP32-C3 Super Mini | `src/check_point/` |
 
+**Building the start system?** A step-by-step guide covers the parts, wiring,
+simulation, flashing, pairing and testing of the gate controller and light
+indicator: <https://dviviantoro.github.io/bmx-gate/> (the site source is in `docs/`).
+
 ```
 START SYSTEM: two couples, one per gate
 
@@ -547,5 +551,5 @@ lib/wav_file/           WAV header reader for the gate controller and its audio 
 assets/                 source audio (MP3)
 data/                   audio as flashed to the gate controller (WAV)
 tools/                  convert_audio.sh, run_host_tests.sh, run_simulation.sh and the code behind them
-docs/                   wiring diagrams (PNG, with editable SVG) and module photos
+docs/                   build guide website (GitHub Pages), wiring diagrams (PNG, with editable SVG) and module photos
 ```

@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Step 7 · Gate controller: test the audio · BMX Gate build guide</title>
+<meta name="description" content="Flash the audio test firmware and hear every sound from the lowest to the highest volume, without any buttons.">
+<link rel="stylesheet" href="site/style.css">
+<script src="site/site.js" defer></script>
+</head>
+<body data-page="gate-audio">
+<header class="top">
+  <a class="brand" href="index.html">BMX Gate <span>build guide</span></a>
+  <button class="menu" type="button" aria-expanded="false" aria-controls="steps">Steps</button>
+</header>
+<div class="layout">
+<nav id="steps" aria-label="Steps"><a href="index.html">Guide home</a></nav>
+<main>
+
+<p class="kicker">Step 7 of 10 · gate controller second</p>
+<h1>Gate controller: test the audio</h1>
+<p class="lead">A separate test firmware plays every sound at every volume, on its own. It needs only the DAC, amplifier and speaker. No buttons, no pedal and no other gate.</p>
+
+<ul class="meta">
+  <li><b>Needs:</b> step 6, stages 1 and 2 (the board and the audio)</li>
+  <li><b>Test firmware:</b> <code>gate_controller_test</code></li>
+</ul>
+
+<div class="callout warn">
+  <span class="title">The magnet stays released</span>
+  This firmware holds the MOSFET output off for the whole test. If the magnet were connected, the gate would be down. Keep it disconnected, as in step 6.
+  The stepdown must be disconnected from the 5V pin while USB-C is plugged in.
+</div>
+
+<ol class="proc">
+  <li>
+    <strong>Upload the sound files</strong>
+    <p>The sounds are stored in the board's flash, in the <code>data/</code> folder of the project: the test tone, "ready", "go" and "master".</p>
+    <pre class="cmd"><code>pio run -e gate_controller_test -t uploadfs</code></pre>
+    <p>If the upload does not start, hold the <strong>BOOT</strong> button, press and release <strong>RESET</strong>, then release BOOT, and run the command again.</p>
+  </li>
+  <li>
+    <strong>Upload the test firmware</strong>
+    <pre class="cmd"><code>pio run -e gate_controller_test -t upload</code></pre>
+  </li>
+  <li>
+    <strong>Open the serial monitor and listen</strong>
+    <pre class="cmd"><code>pio device monitor -e gate_controller_test</code></pre>
+    <p>About 1.5 s after boot you hear the sounds. At each volume level, in this order: the <strong>1 kHz test tone</strong> (twice, 1 s each), then "ready", "go" and "master". Then everything repeats one step louder, from volume 1 up to volume 10. One level takes about 16 s and the whole run under 3 minutes.</p>
+    <pre class="out" data-label="Serial monitor"><code>[TEST] gate controller audio test (the magnet stays released)
+[TEST] volume  1/10  /test_tone.wav
+[TEST] volume  1/10  /ready.wav
+[TEST] volume  1/10  /go.wav
+[TEST] volume  1/10  /master.wav
+[TEST] volume  2/10  /test_tone.wav
+...
+[TEST] volume 10/10  /master.wav
+[TEST] reached the highest volume, starting again at volume 1</code></pre>
+  </li>
+  <li>
+    <strong>Judge what you hear</strong>
+    <ul>
+      <li>Volume 1 is very quiet. You may hear little until level 2 or 3.</li>
+      <li>The tone should be steady and clean, and each level should be audibly louder than the last.</li>
+      <li>Listen near the top. <strong>Note the level where it starts to crackle or distort</strong>, or where the board resets. That points to the amplifier or its power supply.</li>
+    </ul>
+  </li>
+</ol>
+
+<h2 id="problems">If something is wrong</h2>
+<div class="table-wrap"><table>
+  <thead><tr><th>You see or hear</th><th>Likely cause and fix</th></tr></thead>
+  <tbody>
+    <tr><td>The monitor lists volumes but you hear nothing</td><td>The firmware is sending audio. Check the amplifier's power, the common ground, the three I2S wires (GPIO5 BCLK, GPIO6 LRC, GPIO10 DIN) and the speaker.</td></tr>
+    <tr><td><code>no filesystem</code> or <code>is missing or not 16 kHz mono 16-bit WAV</code></td><td>The sounds are not on the board. Run <code>-t uploadfs</code> again. Replacement sounds must be 16 kHz, mono, 16-bit WAV; <code>tools/convert_audio.sh</code> makes them.</td></tr>
+    <tr><td><code>I2S did not start</code></td><td>Check <code>I2S_BCLK</code>, <code>I2S_LRC</code> and <code>I2S_DIN</code> in <code>src/gate_controller/config.h</code>.</td></tr>
+    <tr><td>Crackling or resets at high volume</td><td>The 5 V supply or the stepdown cannot deliver the amplifier's peaks. Use a stronger supply, or shorten and thicken the power wires.</td></tr>
+    <tr><td>A hum or whine</td><td>A missing or shared ground. Join the grounds of the amplifier and the ESP32-C3 at one point.</td></tr>
+    <tr><td>No serial output</td><td>Open the monitor and press RESET. The board's USB port only shows output while a monitor is open.</td></tr>
+  </tbody>
+</table></div>
+
+<div class="callout note">
+  <span class="title">Using other pins for the DAC</span>
+  The three I2S signals can go to any free GPIO. Edit <code>I2S_BCLK</code>, <code>I2S_LRC</code> and <code>I2S_DIN</code> in <code>config.h</code>, wire the new pins, and flash again.
+  Do not reuse a pin from the table in step 6: GPIO7, for example, drives the status LEDs.
+</div>
+
+<h2 id="done">Done when</h2>
+<ul class="check">
+  <li><label><input type="checkbox"><span>You heard the test tone and all three voice sounds</span></label></li>
+  <li><label><input type="checkbox"><span>Every volume level was louder than the one before</span></label></li>
+  <li><label><input type="checkbox"><span>No crackle, hum or reset at volume 10, or you noted the level where it starts</span></label></li>
+</ul>
+<p class="progress"></p>
+
+<div class="pager"></div>
+<footer class="site">BMX Gate build guide · <a href="https://github.com/dviviantoro/bmx-gate">source on GitHub</a> · <a href="https://github.com/dviviantoro/bmx-gate/blob/production-restructure/README.md">README</a></footer>
+</main>
+</div>
+</body>
+</html>
