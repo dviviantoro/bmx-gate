@@ -10,16 +10,23 @@
 </head>
 <body data-page="light-flash">
 <header class="top">
-  <a class="brand" href="index.html">BMX Gate <span>build guide</span></a>
+  <a class="brand" href="engineers.html">BMX Gate <span>build guide for engineers</span></a>
+  <a class="to-simple" href="index.html">Simple guide</a>
   <button class="menu" type="button" aria-expanded="false" aria-controls="steps">Steps</button>
 </header>
 <div class="layout">
-<nav id="steps" aria-label="Steps"><a href="index.html">Guide home</a></nav>
+<nav id="steps" aria-label="Steps"><a href="engineers.html">Guide home</a></nav>
 <main>
 
 <p class="kicker">Step 5 of 10 · light indicator first</p>
 <h1>Light indicator: flash it and note its MAC</h1>
 <p class="lead">Put the firmware on the ESP-01, watch the rings run their start-up test, and write down the MAC address the board prints. You need that address in step 8.</p>
+
+<div class="callout ok">
+  <span class="title">Prefer not to use PlatformIO?</span>
+  You can install the light indicator from the browser with a button, and read or set the MAC address there too:
+  see <a href="index.html#m3">Mission 3 of the simple guide</a> (Chrome or Edge).
+</div>
 
 <ul class="meta">
   <li><b>Needs:</b> step 4 built, the 3.3 V serial adapter, step 2 done</li>

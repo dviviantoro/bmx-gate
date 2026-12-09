@@ -10,9 +10,13 @@ a number: **all units of a kind run the same firmware**.
 | Timing | Countdown timer | ESP32-C3 Super Mini | `src/countdown_timer/` |
 | Timing | Check point | ESP32-C3 Super Mini | `src/check_point/` |
 
-**Building the start system?** A step-by-step guide covers the parts, wiring,
-simulation, flashing, pairing and testing of the gate controller and light
-indicator: <https://dviviantoro.github.io/bmx-gate/> (the site source is in `docs/`).
+**Building the start system?** A simple guide for people who do not work with
+microcontrollers walks through six missions, from the parts list to the first
+start, and installs the firmware from the browser (Chrome or Edge, no PlatformIO):
+<https://dviviantoro.github.io/bmx-gate/>. The technical guide for engineers
+(full wiring tables, the simulation, command-line flashing, the complete test
+list) is at <https://dviviantoro.github.io/bmx-gate/engineers.html>. The site
+source is in `docs/`.
 
 ```
 START SYSTEM: two couples, one per gate
@@ -202,7 +206,29 @@ pio run -e check_point -t upload               # for both check points
 pio device monitor                             # serial log, 115200 baud
 ./tools/run_host_tests.sh                      # logic checks, no hardware needed
 ./tools/run_simulation.sh                      # one start of both gates, as a timeline
+./tools/build_web_firmware.sh                  # rebuild docs/firmware for the browser installer
+node --test tools/web_tests/serial_helper.test.mjs   # the guide's USB helper, against a fake board
 ```
+
+### Browser installer
+
+The guide's install buttons flash `docs/firmware/` with
+[ESP Web Tools](https://github.com/esphome/esp-web-tools) (a copy of version 10.5.2
+is in `docs/vendor/`). **That folder holds compiled firmware, so it goes stale
+whenever the firmware changes.** After a firmware change run
+`./tools/build_web_firmware.sh` and commit `docs/firmware/` with it. The script
+builds the three images (light indicator, gate controller, speaker test), takes
+the flash offsets from PlatformIO and the compiled partition table, and refuses
+to write images that overlap, do not fit their partition or have the wrong
+ESP-01 flash mode. It does not erase the board, so a gate controller keeps its
+saved pairing.
+
+The light indicator is built with flash mode DOUT (`platformio.ini`), because the
+`esp01` board profile defaults to QIO, which some ESP-01 flash chips cannot boot.
+
+The buttons that read the light's address and pair the gate controller
+(`docs/site/serial-helper.js`) are tested only against a fake serial port, and the
+installer has not been run on real boards.
 
 ### Testing the audio output
 
@@ -550,6 +576,7 @@ lib/tm1637_display/     driver for the 4-digit 7-segment display
 lib/wav_file/           WAV header reader for the gate controller and its audio test
 assets/                 source audio (MP3)
 data/                   audio as flashed to the gate controller (WAV)
-tools/                  convert_audio.sh, run_host_tests.sh, run_simulation.sh and the code behind them
-docs/                   build guide website (GitHub Pages), wiring diagrams (PNG, with editable SVG) and module photos
+tools/                  convert_audio.sh, run_host_tests.sh, run_simulation.sh, build_web_firmware.sh, web_tests/ and the code behind them
+docs/                   build guide website (GitHub Pages): simple guide (index.html), engineers' guide, firmware/ for the
+                        browser installer, vendor/esp-web-tools, wiring diagrams (PNG, with editable SVG) and module photos
 ```

@@ -10,16 +10,23 @@
 </head>
 <body data-page="gate-flash">
 <header class="top">
-  <a class="brand" href="index.html">BMX Gate <span>build guide</span></a>
+  <a class="brand" href="engineers.html">BMX Gate <span>build guide for engineers</span></a>
+  <a class="to-simple" href="index.html">Simple guide</a>
   <button class="menu" type="button" aria-expanded="false" aria-controls="steps">Steps</button>
 </header>
 <div class="layout">
-<nav id="steps" aria-label="Steps"><a href="index.html">Guide home</a></nav>
+<nav id="steps" aria-label="Steps"><a href="engineers.html">Guide home</a></nav>
 <main>
 
 <p class="kicker">Step 8 of 10 · gate controller second</p>
 <h1>Gate controller: flash it and pair it</h1>
 <p class="lead">Put the real firmware on the gate controller, then tell it which light indicator is its own by typing the MAC address you noted in step 5.</p>
+
+<div class="callout ok">
+  <span class="title">Prefer not to use PlatformIO?</span>
+  You can install the gate controller from the browser with a button, and read or set the MAC address there too:
+  see <a href="index.html#m5">Mission 5 of the simple guide</a> (Chrome or Edge).
+</div>
 
 <ul class="meta">
   <li><b>Needs:</b> the MAC from <a href="light-flash.html#mac">step 5</a>, the light indicator powered and nearby, step 6 built</li>

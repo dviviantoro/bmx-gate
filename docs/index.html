@@ -3,101 +3,809 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>BMX Gate build guide: from parts to a working start gate</title>
-<meta name="description" content="Step-by-step guide to building a BMX start gate: two gate controllers (ESP32-C3) and two light indicators (ESP-01), with materials, wiring, simulation, flashing and testing.">
-<link rel="stylesheet" href="site/style.css">
-<script src="site/site.js" defer></script>
+<title>Build a BMX start gate: the simple guide</title>
+<meta name="description" content="Build your own BMX start gate in six missions. A foot pedal, a voice, red-yellow-green lights and a gate that drops. No coding: you install everything from this page.">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="site/simple.css">
+<script type="module" src="vendor/esp-web-tools/install-button.js"></script>
+<script type="module" src="site/simple.js"></script>
 </head>
-<body data-page="index">
-<header class="top">
-  <a class="brand" href="index.html">BMX Gate <span>build guide</span></a>
-  <button class="menu" type="button" aria-expanded="false" aria-controls="steps">Steps</button>
+<body>
+
+<header class="bar">
+  <div class="wrap">
+    <a class="logo" href="#top"><span class="dots" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span class="logo-text">BMX Gate</span></a>
+    <nav aria-label="Missions">
+      <ol class="stops">
+        <li><a href="#m1" data-mission="m1" title="Mission 1: Get your parts"><span class="sr-only">Mission </span>1</a></li>
+        <li><a href="#m2" data-mission="m2" title="Mission 2: Build the light indicator"><span class="sr-only">Mission </span>2</a></li>
+        <li><a href="#m3" data-mission="m3" title="Mission 3: Wake up the light indicator"><span class="sr-only">Mission </span>3</a></li>
+        <li><a href="#m4" data-mission="m4" title="Mission 4: Build the gate controller"><span class="sr-only">Mission </span>4</a></li>
+        <li><a href="#m5" data-mission="m5" title="Mission 5: Wake up the gate controller"><span class="sr-only">Mission </span>5</a></li>
+        <li><a href="#m6" data-mission="m6" title="Mission 6: Put it together and test"><span class="sr-only">Mission </span>6</a></li>
+      </ol>
+    </nav>
+  </div>
 </header>
-<div class="layout">
-<nav id="steps" aria-label="Steps"><a href="index.html">Guide home</a></nav>
-<main>
 
-<p class="kicker">Build guide</p>
-<h1>Build a BMX start gate, step by step</h1>
-<p class="lead">Two gate controllers drop two gates together. Each gate has its own light indicator that counts red, yellow, yellow, green. This guide takes you from the parts list to a tested system.</p>
+<main id="top">
 
-<div class="callout warn">
-  <span class="title">Where this stands</span>
-  The firmware builds, and its start logic runs correctly in a simulation on a computer (step 3).
-  It has <strong>not been run on real hardware yet</strong>. Step 10 is where you find out. Wherever this guide says
-  <em>unverified</em>, it is an assumption you should check on your own bench.
+<!-- ================= HERO ================= -->
+<section class="hero">
+  <div class="wrap">
+    <div>
+      <p class="kicker">Build it yourself</p>
+      <h1>A BMX start gate that counts down and drops by itself.</h1>
+      <p class="lead">Press the foot pedal. A voice says &ldquo;ready&rdquo;, four lights go red, yellow, yellow, green, and the gate drops. This page walks you through building it in six short missions. You do not need to write any code.</p>
+      <div class="cta">
+        <a class="btn big" href="#m1">Start Mission 1</a>
+        <a class="btn plain big" href="#how">How it works</a>
+      </div>
+      <ul class="facts">
+        <li>6 missions</li>
+        <li>2 gates</li>
+        <li>No coding</li>
+        <li>Installs from this page</li>
+      </ul>
+    </div>
+
+    <svg class="hero-art" viewBox="0 0 440 340" role="img" aria-label="A start gate board and a light tower. The lights go red, yellow, yellow, green and then the gate board falls forward.">
+      <circle cx="215" cy="175" r="150" fill="#ffc93c"/>
+      <circle cx="90" cy="70" r="38" fill="#ff6f61" opacity=".85"/>
+      <circle cx="400" cy="300" r="30" fill="#4fd18b"/>
+      <!-- speech bubble -->
+      <g>
+        <rect x="26" y="26" width="200" height="54" rx="20" fill="#fff" stroke="#201a14" stroke-width="4"/>
+        <path d="M70 80 L84 104 L102 80" fill="#fff" stroke="#201a14" stroke-width="4" stroke-linejoin="round"/>
+        <rect x="68" y="76" width="36" height="8" fill="#fff"/>
+        <text x="126" y="62" text-anchor="middle" font-size="22" font-weight="800" fill="#201a14">Riders ready!</text>
+      </g>
+      <!-- gate -->
+      <rect x="40" y="150" width="16" height="150" rx="6" fill="#201a14"/>
+      <rect x="40" y="150" width="190" height="14" rx="6" fill="#201a14"/>
+      <g class="gate-board">
+        <rect x="170" y="168" width="22" height="132" rx="8" fill="#ffc93c" stroke="#201a14" stroke-width="4"/>
+        <rect x="170" y="196" width="22" height="14" fill="#201a14"/>
+        <rect x="170" y="232" width="22" height="14" fill="#201a14"/>
+      </g>
+      <!-- light tower -->
+      <rect x="296" y="40" width="96" height="260" rx="26" fill="#201a14"/>
+      <circle class="lamp lamp-red" cx="344" cy="92" r="25" fill="#ff4d3d"/>
+      <circle class="lamp lamp-y1" cx="344" cy="147" r="25" fill="#ffc93c"/>
+      <circle class="lamp lamp-y2" cx="344" cy="202" r="25" fill="#ffc93c"/>
+      <circle class="lamp lamp-green" cx="344" cy="257" r="25" fill="#35c97b"/>
+      <!-- ground -->
+      <rect x="10" y="298" width="420" height="16" rx="8" fill="#201a14"/>
+    </svg>
+  </div>
+</section>
+
+<section class="wrap">
+  <div class="note stop unsupported">
+    <b>Open this page in Chrome or Edge</b>
+    <p>The buttons on this page put software on your boards through a USB cable. That only works in Google Chrome or Microsoft Edge on a computer (Windows, Mac or Linux). It does not work in Safari, Firefox or on a phone. You can still read everything here.</p>
+  </div>
+  <noscript><div class="note stop"><b>JavaScript is off</b><p>The install buttons need JavaScript. You can still read the guide.</p></div></noscript>
+</section>
+
+<!-- ================= HOW IT WORKS ================= -->
+<section class="block" id="how">
+  <div class="wrap">
+    <h2>How it works</h2>
+    <p class="lead">There are two gates side by side. You press the pedal at either one, and both gates start together.</p>
+    <div class="three">
+      <div class="tile">
+        <svg class="icon" viewBox="0 0 56 56" aria-hidden="true"><rect x="6" y="34" width="44" height="14" rx="7" fill="#ffc93c" stroke="#201a14" stroke-width="3"/><path d="M16 34 L22 14 H36 L40 34" fill="#fff" stroke="#201a14" stroke-width="3" stroke-linejoin="round"/></svg>
+        <h3><span class="num">1</span> Hold the pedal</h3>
+        <p>Press the foot pedal and keep it down for half a second. A quick tap does nothing.</p>
+      </div>
+      <div class="tile">
+        <svg class="icon" viewBox="0 0 56 56" aria-hidden="true"><path d="M8 22 H20 L32 12 V44 L20 34 H8 Z" fill="#b69cff" stroke="#201a14" stroke-width="3" stroke-linejoin="round"/><path d="M40 20 Q46 28 40 36 M45 14 Q55 28 45 42" fill="none" stroke="#201a14" stroke-width="3" stroke-linecap="round"/></svg>
+        <h3><span class="num">2</span> Hear the voice</h3>
+        <p>Both gates say &ldquo;ready&rdquo;. Then there is a random pause of two to six seconds, so nobody can guess the start.</p>
+      </div>
+      <div class="tile">
+        <svg class="icon" viewBox="0 0 56 56" aria-hidden="true"><rect x="16" y="4" width="24" height="48" rx="10" fill="#201a14"/><circle cx="28" cy="15" r="6" fill="#ff4d3d"/><circle cx="28" cy="28" r="6" fill="#ffc93c"/><circle cx="28" cy="41" r="6" fill="#35c97b"/></svg>
+        <h3><span class="num">3</span> Lights, then drop</h3>
+        <p>Four lights run red, yellow, yellow, green. The gates drop and the voice says &ldquo;go&rdquo;.</p>
+      </div>
+    </div>
+
+    <h2 style="margin-top:40px">What you will build</h2>
+    <p class="lead">Each gate has two small devices that talk to each other by radio. You make two of each.</p>
+    <div class="two">
+      <div class="tile">
+        <svg class="icon" viewBox="0 0 56 56" aria-hidden="true"><rect x="6" y="14" width="44" height="32" rx="8" fill="#6aa6ff" stroke="#201a14" stroke-width="3"/><circle cx="19" cy="30" r="7" fill="#fff" stroke="#201a14" stroke-width="3"/><rect x="32" y="24" width="12" height="4" rx="2" fill="#201a14"/><rect x="32" y="32" width="12" height="4" rx="2" fill="#201a14"/></svg>
+        <h3>Gate controller</h3>
+        <p>The box at the gate. It listens to the pedal, plays the voice, switches the magnet that holds the gate up, and talks to the other gate.</p>
+      </div>
+      <div class="tile">
+        <svg class="icon" viewBox="0 0 56 56" aria-hidden="true"><circle cx="28" cy="28" r="22" fill="#ff6f61" stroke="#201a14" stroke-width="3"/><circle cx="28" cy="28" r="12" fill="#fff" stroke="#201a14" stroke-width="3"/></svg>
+        <h3>Light indicator</h3>
+        <p>The traffic light riders look at: four rings of small lights. It waits for &ldquo;go&rdquo; from its gate controller by radio.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= SAFETY ================= -->
+<section class="wrap">
+  <div class="note stop">
+    <b>Please read this first</b>
+    <ul>
+      <li><strong>The gate drops whenever the magnet loses power.</strong> That means a flat battery, a restart, a crash, installing new software, and even the moment you switch it on.</li>
+      <li>Keep everyone clear of the gate while you build and test. <strong>Nobody stands on the gate</strong> until you have finished Mission 6 and decided it is safe.</li>
+      <li>This is a hobby build. It has been tested on a computer, <strong>not on a real gate yet</strong>. Passing the checks in Mission 6 does not make it certified or safe for riders.</li>
+    </ul>
+  </div>
+</section>
+
+<!-- ================= MISSION 1 ================= -->
+<div class="wrap">
+<section class="mission m1" id="m1">
+  <div class="mission-head">
+    <span class="badge" aria-hidden="true">1</span>
+    <div><span class="small">Mission 1</span><h2>Get your parts</h2></div>
+  </div>
+  <div class="mission-body">
+    <p class="intro">Collect everything before you start, so you do not get stuck halfway. Tick things off as you find them. The lists are for <strong>one gate</strong>. Buy two of everything for two gates.</p>
+
+    <details class="more" open>
+      <summary>For each gate controller</summary>
+      <div class="inner">
+        <ul class="ticks" id="parts-gate">
+          <li><label><input type="checkbox"><span><span class="qty">1 &times;</span> ESP32-C3 Super Mini board with USB-C<small>The &ldquo;brain&rdquo; of the gate.</small></span></label></li>
+          <li><label><input type="checkbox"><span><span class="qty">1 &times;</span> 4-channel logic level converter, 3.3 V to 5 V<small>A small board that lets the 3.3 V brain talk to 5 V parts.</small></span></label></li>
+          <li><label><input type="checkbox"><span><span class="qty">1 &times;</span> RS-485 module, 5 V<small>Lets the two gates talk over a cable. One that switches direction by itself is easiest.</small></span></label></li>
+          <li><label><input type="checkbox"><span><span class="qty">1 &times;</span> I2S audio amplifier board, with a speaker<small>Plays the voice. The MAX98357A is one example of this type; it has not been tried with this software.</small></span></label></li>
+          <li><label><input type="checkbox"><span><span class="qty">1 &times;</span> Logic-level N-channel MOSFET module<small>The switch the brain uses to control the magnet. It must turn <em>on</em> when it gets a 3.3 V signal and handle your magnet's current.</small></span></label></li>
+          <li><label><input type="checkbox"><span><span class="qty">1 &times;</span> 12 V electromagnet for the gate<small>Whatever holds your gate up. Check how much current its coil takes.</small></span></label></li>
+          <li><label><input type="checkbox"><span><span class="qty">1 &times;</span> Flyback diode<small>Goes across the magnet's coil. Rated above the coil's current.</small></span></label></li>
+          <li><label><input type="checkbox"><span><span class="qty">1 &times;</span> Foot switch (the pedal)<small>Closes a contact when you step on it.</small></span></label></li>
+          <li><label><input type="checkbox"><span><span class="qty">2 &times;</span> Push buttons<small>Volume up and volume down.</small></span></label></li>
+          <li><label><input type="checkbox"><span><span class="qty">3 &times;</span> WS2818 addressable RGB LEDs, 5 V<small>Three little status lights: battery, light-indicator link, gate.</small></span></label></li>
+          <li><label><input type="checkbox"><span><span class="qty">1 &times;</span> 12 V battery, 3S lithium-ion, and a charger for it<small>The charger turns 5 V into 12 V for the battery.</small></span></label></li>
+          <li><label><input type="checkbox"><span><span class="qty">1&ndash;2 &times;</span> Step-down (buck) converter, 12 V to 5 V<small>2 A or more. You need a second one if you charge from a 12 V supply.</small></span></label></li>
+          <li><label><input type="checkbox"><span><span class="qty">1 &times;</span> Power switch</span></label></li>
+          <li><label><input type="checkbox"><span>Resistors and a capacitor<small>4 &times; 10 k&Omega;, 1 &times; 100 k&Omega;, 1 &times; 20 k&Omega;, 1 &times; 2.2 k&Omega;, and 1 &times; 100 nF capacitor.</small></span></label></li>
+        </ul>
+      </div>
+    </details>
+
+    <details class="more">
+      <summary>For each light indicator</summary>
+      <div class="inner">
+        <ul class="ticks" id="parts-light">
+          <li><label><input type="checkbox"><span><span class="qty">1 &times;</span> ESP-01 (ESP8266) module<small>The little 8-pin board with a printed antenna.</small></span></label></li>
+          <li><label><input type="checkbox"><span><span class="qty">1 &times;</span> 3.3 V regulator, 500 mA or more<small>An AMS1117-3.3 module is a common choice. It powers the ESP-01.</small></span></label></li>
+          <li><label><input type="checkbox"><span><span class="qty">1 &times;</span> 4-channel logic level converter<small>Only one of its four channels is used.</small></span></label></li>
+          <li><label><input type="checkbox"><span><span class="qty">4 &times;</span> WS2818 LED rings with 12 LEDs each, 5 V<small>48 lights in total. Check the voltage: 12 V rings need different wiring.</small></span></label></li>
+          <li><label><input type="checkbox"><span><span class="qty">1 &times;</span> 5 V power supply, 3 A or more<small>Powers the rings and everything else in the light indicator.</small></span></label></li>
+          <li><label><input type="checkbox"><span><span class="qty">1 &times;</span> Capacitor, 1000 &micro;F, 10 V or more</span></label></li>
+          <li><label><input type="checkbox"><span>Resistors<small>3 &times; 10 k&Omega;, 1 &times; 2.2 k&Omega;, 1 &times; 330 &Omega;.</small></span></label></li>
+          <li><label><input type="checkbox"><span><span class="qty">1 &times;</span> Jumper wire or push button<small>Used once, to put the ESP-01 in &ldquo;listening for new software&rdquo; mode.</small></span></label></li>
+        </ul>
+      </div>
+    </details>
+
+    <details class="more">
+      <summary>For the whole build</summary>
+      <div class="inner">
+        <ul class="ticks" id="parts-all">
+          <li><label><input type="checkbox"><span><span class="qty">1 &times;</span> USB-to-serial adapter, 3.3 V<small>Needed to install software on the light indicators. A CH340, CP2102 or FTDI adapter works. One is enough for both lights.</small></span></label></li>
+          <li><label><input type="checkbox"><span><span class="qty">1 &times;</span> USB-C cable that carries data<small>Some cables only charge and will not work.</small></span></label></li>
+          <li><label><input type="checkbox"><span>A computer with Chrome or Edge<small>You do <strong>not</strong> need to install any programming tools.</small></span></label></li>
+          <li><label><input type="checkbox"><span>A multimeter<small>To check voltages as you build.</small></span></label></li>
+          <li><label><input type="checkbox"><span>Soldering iron, solder, wire, heat-shrink tubing<small>A breadboard is fine for a first try on the bench.</small></span></label></li>
+          <li><label><input type="checkbox"><span>Stickers and a marker<small>To label which light and which box belong to Gate 1 and Gate 2.</small></span></label></li>
+          <li><label><input type="checkbox"><span>Boxes for the electronics, and a twisted-pair cable between the two gates</span></label></li>
+          <li><label><input type="checkbox"><span>A phone that can film in slow motion<small>Optional. It lets you check that both gates drop together.</small></span></label></li>
+        </ul>
+      </div>
+    </details>
+
+    <div class="note warn">
+      <b>Check these three before you buy</b>
+      <ul>
+        <li><strong>Voltage of the lights.</strong> This guide assumes 5 V rings and 5 V status LEDs.</li>
+        <li><strong>The magnet.</strong> Its current decides which MOSFET module and which 12 V supply you need.</li>
+        <li><strong>Pin labels.</strong> Sellers print different labels on the ESP32-C3 Super Mini. The wiring uses GPIO numbers, so compare them with your board.</li>
+      </ul>
+    </div>
+    <p>Want the full table with notes on each part? <a href="materials.html">Open the detailed parts list</a>.</p>
+
+    <div class="donebox">
+      <h3>You are done when&hellip;</h3>
+      <ul class="ticks" id="m1-done">
+        <li><label><input type="checkbox"><span>I have the parts for two gates, or at least for one to start with</span></label></li>
+      </ul>
+    </div>
+  </div>
+</section>
 </div>
 
-<div class="callout stop">
-  <span class="title">Read this before you build</span>
-  The gate <strong>drops whenever the magnet loses power</strong>: a flat battery, a reset, a crash, a firmware upload, even the moment of power-up.
-  Keep people clear of the gate while you build and test, and do not put a rider on it until you have worked through
-  <a href="testing.html">step 10</a> and the <a href="reference.html#safety">safety notes</a>.
+<!-- ================= MISSION 2 ================= -->
+<div class="wrap">
+<section class="mission m2" id="m2">
+  <div class="mission-head">
+    <span class="badge" aria-hidden="true">2</span>
+    <div><span class="small">Mission 2</span><h2>Build the light indicator</h2></div>
+  </div>
+  <div class="mission-body">
+    <p class="intro">This is the traffic light. A small board (the ESP-01) tells four rings of lights to go red, yellow, yellow, green. Build it and measure it <strong>before</strong> you install anything.</p>
+    <ul class="pills"><li>Do it twice: once per gate</li><li>You need: multimeter, soldering iron</li></ul>
+
+    <div class="note stop">
+      <b>The ESP-01 is a 3.3 V part</b>
+      <p>Never connect 5 V to any of its pins. Its power, EN, RST and GPIO0 all go to 3.3 V. The 5 V side is only the rings and one side of the level converter.</p>
+    </div>
+
+    <figure class="diagram">
+      <a href="light-indicator-wiring.png"><img src="light-indicator-wiring.png" alt="Wiring diagram of the light indicator: 5 V supply, 3.3 V regulator, ESP-01, level converter and four LED rings in a chain." width="1798" height="1530" loading="lazy"></a>
+      <figcaption>The wiring of one light indicator. Tap the picture to see it full size.</figcaption>
+    </figure>
+
+    <p>Build it in four small stages. After each one, measure with the multimeter before you go on.</p>
+    <ol class="steps">
+      <li>
+        <h3>Power for the small board</h3>
+        <p>Connect the 3.3 V regulator to the 5 V supply and ground. Connect nothing else to it yet.</p>
+        <p class="check-line">the regulator's output reads between 3.2 V and 3.4 V. If not, stop and fix it first.</p>
+      </li>
+      <li>
+        <h3>The ESP-01 board</h3>
+        <p>Plug or solder the ESP-01 into its socket. Connect its 3V3 pin and GND. Add three 10 k&Omega; resistors from the EN, RST and GPIO0 pins to 3.3 V. Add the jumper (or push button) from GPIO0 to GND, and leave it <strong>open</strong> for now. Bring TX, RX and GND out to a 3-pin header for the USB adapter.</p>
+        <p>Let the regulator power the ESP-01. The USB adapter's own 3.3 V pin cannot supply enough current for the radio, so connect only TX, RX and GND from the adapter.</p>
+        <p class="check-line">with 5 V applied, the 3V3, EN, RST and GPIO0 pins each read 3.3 V.</p>
+      </li>
+      <li>
+        <h3>The level converter</h3>
+        <p>Connect LV to 3.3 V, HV to 5 V, and both GND pins to ground. Connect ESP-01 GPIO2 to LV1. On the HV1 side, connect a 2.2 k&Omega; resistor to 5 V and a 330 &Omega; resistor in series. Leave the far end of the 330 &Omega; free for now.</p>
+        <p class="check-line">LV reads 3.3 V and HV reads 5 V.</p>
+      </li>
+      <li>
+        <h3>The four rings</h3>
+        <p>Chain the rings: DOUT of ring 1 to DIN of ring 2, then 2 to 3, then 3 to 4. Give every ring its own 5 V and GND from the supply. Put the 1000 &micro;F capacitor across 5 V and GND right next to ring 1 (the longer leg to +5 V). Last, connect the 330 &Omega; from HV1 to ring 1's DIN.</p>
+        <p>The colors come from the position in the chain, so connect them in this order:</p>
+        <ul class="legend">
+          <li><span><span class="dot r"></span><b>Ring 1</b> (first in the chain): red</span></li>
+          <li><span><span class="dot y"></span><b>Ring 2</b>: yellow</span></li>
+          <li><span><span class="dot y"></span><b>Ring 3</b>: yellow</span></li>
+          <li><span><span class="dot g"></span><b>Ring 4</b>: green</span></li>
+        </ul>
+        <p class="check-line">with the power off, there is no short between 5 V and ground, nor between 5 V and 3.3 V.</p>
+      </li>
+    </ol>
+
+    <details class="more">
+      <summary>Show every wire as a list</summary>
+      <div class="inner">
+        <div class="scroll"><table class="wires">
+          <tr><th>ESP-01 pin</th><th>Connect to</th></tr>
+          <tr><td>3V3</td><td>Output of the 3.3 V regulator</td></tr>
+          <tr><td>GND</td><td>Common ground</td></tr>
+          <tr><td>GPIO2</td><td>Level converter LV1. Nothing else: this pin must be high while the board starts.</td></tr>
+          <tr><td>EN (CH_PD)</td><td>10 k&Omega; to 3.3 V</td></tr>
+          <tr><td>RST</td><td>10 k&Omega; to 3.3 V</td></tr>
+          <tr><td>GPIO0</td><td>10 k&Omega; to 3.3 V, plus a jumper or button to GND</td></tr>
+          <tr><td>TX and RX</td><td>3-pin header for the USB adapter. Adapter TX to ESP-01 RX, and adapter RX to ESP-01 TX.</td></tr>
+        </table></div>
+        <div class="scroll"><table class="wires">
+          <tr><th>Level converter pin</th><th>Connect to</th></tr>
+          <tr><td>LV</td><td>3.3 V from the regulator</td></tr>
+          <tr><td>HV</td><td>5 V supply</td></tr>
+          <tr><td>GND (both)</td><td>Common ground</td></tr>
+          <tr><td>LV1</td><td>ESP-01 GPIO2</td></tr>
+          <tr><td>HV1</td><td>2.2 k&Omega; to 5 V, then 330 &Omega; in series to ring 1 DIN</td></tr>
+          <tr><td>Channels 2 to 4</td><td>Not used</td></tr>
+        </table></div>
+        <p>The ESP-01 pinout, if you need it: <a href="images/esp01-pinout-mischianti.png">pinout picture</a> by mischianti.org (CC BY-NC-ND).</p>
+      </div>
+    </details>
+
+    <details class="more">
+      <summary>The rings flicker, stay dark or show the wrong colors later?</summary>
+      <div class="inner">
+        <p>The cheap converter board is on the edge of what it can do for this fast signal. The 2.2 k&Omega; resistor helps. If it still misbehaves, replace channel 1 with a 74AHCT125 chip powered from 5 V. This fix has not been tried on this hardware.</p>
+      </div>
+    </details>
+
+    <div class="donebox">
+      <h3>You are done when&hellip;</h3>
+      <ul class="ticks" id="m2-done">
+        <li><label><input type="checkbox"><span>The regulator reads 3.2 to 3.4 V</span></label></li>
+        <li><label><input type="checkbox"><span>EN, RST and GPIO0 sit at 3.3 V, and the GPIO0 jumper is open</span></label></li>
+        <li><label><input type="checkbox"><span>The four rings are chained in order, each with its own 5 V and GND, with the big capacitor at ring 1</span></label></li>
+        <li><label><input type="checkbox"><span>There is no short between 5 V, 3.3 V and ground</span></label></li>
+        <li><label><input type="checkbox"><span>The 3-pin header for the USB adapter is ready</span></label></li>
+      </ul>
+    </div>
+  </div>
+</section>
 </div>
 
-<h2 id="what">What you will build</h2>
+<!-- ================= MISSION 3 ================= -->
+<div class="wrap">
+<section class="mission m3" id="m3">
+  <div class="mission-head">
+    <span class="badge" aria-hidden="true">3</span>
+    <div><span class="small">Mission 3</span><h2>Wake up the light indicator</h2></div>
+  </div>
+  <div class="mission-body">
+    <p class="intro">Now you put the software on the ESP-01. Then you ask it for its <strong>address</strong>: a code like <span class="mono">A4:CF:12:9B:7E:01</span> that no other board has. The gate controller needs that code in Mission 5, so the page remembers it for you.</p>
+    <ul class="pills"><li>Do it twice: once per light</li><li>You need: the USB-to-serial adapter</li></ul>
 
-<figure>
-  <img src="site/img/system.svg" alt="Two gate controllers joined by an RS-485 link. Each gate controller talks by radio to its own light indicator and connects to a foot switch, volume buttons, a speaker and a magnet." width="900" height="440">
-  <figcaption>The whole system. Build one gate set first, then repeat it for the second gate.</figcaption>
-</figure>
+    <ol class="steps">
+      <li>
+        <h3>Connect the USB adapter</h3>
+        <p>Connect three wires only: adapter <strong>TX</strong> to ESP-01 <strong>RX</strong>, adapter <strong>RX</strong> to ESP-01 <strong>TX</strong>, and GND to GND. The light indicator's own regulator powers the ESP-01. Plug the adapter into your computer.</p>
+      </li>
+      <li>
+        <h3>Put the light in &ldquo;listening&rdquo; mode</h3>
+        <p>Close the flash jumper (the one between GPIO0 and GND). Then switch the light on. If it is already on, touch RST to GND for a moment instead. The ESP-01 now waits for new software.</p>
+      </li>
+      <li>
+        <h3>Install the software</h3>
+        <p>Click the button. A window opens. Choose your USB adapter from the list, then click <b>Install</b> and wait until it says it is finished. Keep the cable plugged in.</p>
+        <div class="install-wrap">
+          <esp-web-install-button manifest="firmware/light-indicator.json">
+            <button slot="activate" class="btn big" type="button">Install the light indicator</button>
+            <span slot="unsupported">This browser cannot install software on boards. Please use Chrome or Edge on a computer.</span>
+            <span slot="not-allowed">Installing only works on a secure (https) page.</span>
+          </esp-web-install-button>
+        </div>
+      </li>
+      <li>
+        <h3>Open the jumper and restart the light</h3>
+        <p>Open the flash jumper again. Switch the light off and on. The rings run a quick start-up test. It now runs the new software.</p>
+      </li>
+      <li>
+        <h3>Read its address</h3>
+        <div class="tool needs-serial">
+          <h4>Which gate is this light for?</h4>
+          <div class="chips" role="radiogroup" aria-label="Which gate is this light for?">
+            <label><input type="radio" name="read-gate" value="1" checked><span>Gate 1</span></label>
+            <label><input type="radio" name="read-gate" value="2"><span>Gate 2</span></label>
+          </div>
+          <p>Click the button and choose your USB adapter. When the page says it is listening, <strong>tap RST to GND</strong> on the light (or switch it off and on). The light tells the page its address.</p>
+          <button class="btn" type="button" data-read>Read the address</button>
+          <div class="status" data-read-status role="status" aria-live="polite"></div>
+          <div data-read-result hidden>
+            <div class="address"><span data-address></span><button class="btn plain" type="button" data-copy-address>Copy</button></div>
+            <p>Saved for <strong>Gate <span data-saved-for></span></strong> in this browser. <strong>Write it on a sticker</strong> and put it on that light, with the gate number.</p>
+          </div>
+        </div>
+        <p class="unsupported">The address reader needs Chrome or Edge on a computer.</p>
+      </li>
+    </ol>
 
-<div class="table-wrap"><table>
-  <thead><tr><th>Device</th><th>Board</th><th>What it does</th></tr></thead>
-  <tbody>
-    <tr><td><strong>Gate controller</strong> (×2)</td><td>ESP32-C3 Super Mini</td><td>Reads the foot switch, plays the voice and sounds, releases the magnet so the gate drops, and tells its light indicator to start. Talks to the other controller over RS-485.</td></tr>
-    <tr><td><strong>Light indicator</strong> (×2)</td><td>ESP-01 (ESP8266)</td><td>Receives "go" by radio (ESP-NOW) and lights four 12-LED rings: red, yellow, yellow, green.</td></tr>
-  </tbody>
-</table></div>
+    <p>Do these steps again for the second light and choose <b>Gate 2</b>.</p>
 
-<p>All gate controllers run the same firmware, and so do all light indicators. Nothing is numbered. <strong>Whichever pedal you hold for 0.5 s starts both gates.</strong></p>
+    <div class="note">
+      <b>Good to know</b>
+      <p>The address is stored only in this browser, on this computer. Nothing is sent anywhere. If you clear your browser data, read the address again.</p>
+    </div>
 
-<h2 id="flow">The flow</h2>
-<p>Follow the steps in this order. The one rule that matters: <strong>flash the light indicator first</strong>, because its address is needed to set up the gate controller.</p>
-
-<ol class="flow">
-  <li class="phase">Prepare</li>
-  <li><a class="card" href="materials.html"><span class="badge">1</span><span><span class="what">Materials and tools</span><span class="why">Buy or gather the parts for two gates.</span></span></a></li>
-  <li><a class="card" href="software.html"><span class="badge">2</span><span><span class="what">Prepare your computer</span><span class="why">Install PlatformIO, get the code, check that it builds.</span></span></a></li>
-  <li><a class="card" href="simulation.html"><span class="badge">3</span><span><span class="what">Run the simulation</span><span class="why">See a start play out on screen before you wire anything.</span></span></a></li>
-
-  <li class="phase">Light indicator first</li>
-  <li><a class="card" href="light-wiring.html"><span class="badge">4</span><span><span class="what">Light indicator: wire it</span><span class="why">ESP-01, 3.3 V supply, level converter, four rings.</span></span></a></li>
-  <li><a class="card" href="light-flash.html"><span class="badge">5</span><span><span class="what">Light indicator: flash it and note its MAC</span><span class="why">The board prints its address at boot.</span></span></a></li>
-  <li class="handoff">The MAC address from step 5 travels to step 8. <b>Write it down.</b></li>
-
-  <li class="phase">Gate controller second</li>
-  <li><a class="card" href="gate-wiring.html"><span class="badge">6</span><span><span class="what">Gate controller: wire it</span><span class="why">ESP32-C3, audio, buttons, level converter, RS-485, MOSFET.</span></span></a></li>
-  <li><a class="card" href="gate-audio.html"><span class="badge">7</span><span><span class="what">Gate controller: test the audio</span><span class="why">Every sound at every volume, with no buttons needed.</span></span></a></li>
-  <li><a class="card" href="gate-flash.html"><span class="badge">8</span><span><span class="what">Gate controller: flash it and pair it</span><span class="why">Upload the sounds and the firmware, then type the MAC from step 5.</span></span></a></li>
-
-  <li class="phase">Finish</li>
-  <li><a class="card" href="integration.html"><span class="badge">9</span><span><span class="what">Put the two gates together</span><span class="why">Repeat steps 4 to 8 for the second gate, link them with RS-485, connect the magnets.</span></span></a></li>
-  <li><a class="card" href="testing.html"><span class="badge">10</span><span><span class="what">Real testing</span><span class="why">Checklists to work through with no rider on the gate.</span></span></a></li>
-</ol>
-
-<h3 id="why-order">Why the light indicator comes first</h3>
-<p>A gate controller sends "go" to <em>one specific</em> light indicator, identified by its radio (MAC) address. The address is only known once the light indicator has been flashed and powered. So: flash the light indicator, read its MAC address, then flash the gate controller and type that address into it once. The gate controller remembers it through power cycles.</p>
-
-<h2 id="start">How a start works</h2>
-
-<figure>
-  <img src="site/img/timeline.svg" alt="Timeline of a start: the pedal is held 0.5 seconds, a START message goes over RS-485, both gates play the ready voice for 5.5 seconds, wait a random 2 to 6 seconds, then the gates are released for 4 seconds while the lights run red, yellow, yellow, green." width="900" height="290">
-</figure>
-
-<ol>
-  <li>Hold a pedal for <strong>0.5 s</strong>. That controller is the master of this run.</li>
-  <li>It picks a random wait of 2 to 6 s and sends it to the other controller over RS-485. The other controller confirms.</li>
-  <li>Both gates play the "ready" voice (5.5 s), then wait the random time.</li>
-  <li><strong>Go:</strong> both gates drop, both light indicators run red, yellow, yellow, green, and the "go" sound plays.</li>
-  <li>After 4 s the magnets are energized again. The light turns off 5 s after green.</li>
-</ol>
-
-<p>If both pedals are held at the same moment, the controller with the lower ID stays master. <a href="simulation.html#tie">Step 3</a> shows what happens, including a limit worth knowing about.</p>
-
-<div class="pager"></div>
-<footer class="site">BMX Gate build guide · <a href="https://github.com/dviviantoro/bmx-gate">source on GitHub</a> · <a href="https://github.com/dviviantoro/bmx-gate/blob/master/README.md">README</a></footer>
-</main>
+    <div class="donebox">
+      <h3>You are done when&hellip;</h3>
+      <ul class="ticks" id="m3-done">
+        <li><label><input type="checkbox"><span>The software is installed and the rings run their start-up test</span></label></li>
+        <li><label><input type="checkbox"><span>I have the address of each light, and it is written on a sticker with the gate number</span></label></li>
+      </ul>
+    </div>
+  </div>
+</section>
 </div>
+
+<!-- ================= MISSION 4 ================= -->
+<div class="wrap">
+<section class="mission m4" id="m4">
+  <div class="mission-head">
+    <span class="badge" aria-hidden="true">4</span>
+    <div><span class="small">Mission 4</span><h2>Build the gate controller</h2></div>
+  </div>
+  <div class="mission-body">
+    <p class="intro">This is the box at the gate. It reads the pedal, plays the voice, holds the gate with the magnet and talks to the other gate. Build it in stages and measure after each one. <strong>Leave the magnet unplugged</strong> until Mission 6.</p>
+    <ul class="pills"><li>Do it twice: once per gate</li><li>You need: multimeter</li></ul>
+
+    <div class="note stop">
+      <b>One USB rule</b>
+      <p>Never plug a USB-C cable into the board while its 5V pin is powered from the step-down converter. Unplug the step-down's 5 V wire from the 5V pin first (a removable jumper makes this easy), then plug in USB-C. Keep the grounds joined.</p>
+    </div>
+
+    <figure class="diagram">
+      <a href="gate-controller-wiring.png"><img src="gate-controller-wiring.png" alt="Wiring diagram of the gate controller: ESP32-C3 board, audio amplifier and speaker, pedal, volume buttons, level converter, status LEDs, RS-485 module, battery sensing, MOSFET and magnet." width="1798" height="1482" loading="lazy"></a>
+      <figcaption>The wiring of one gate controller. Tap the picture to see it full size. Your board's pin labels may differ, so check the GPIO numbers.</figcaption>
+    </figure>
+
+    <ol class="steps">
+      <li>
+        <h3>The board on USB only</h3>
+        <p>Power the ESP32-C3 from USB-C with nothing else connected.</p>
+        <p class="check-line">the 3V3 pin reads 3.3 V and the board's power light comes on.</p>
+      </li>
+      <li>
+        <h3>Sound: amplifier and speaker</h3>
+        <p>Connect the amplifier's BCLK to GPIO5, LRC to GPIO6 and DIN to GPIO10. Power the amplifier and join its ground to the board's ground. Connect the speaker.</p>
+        <p class="check-line">the amplifier's ground and the ESP32-C3's ground are joined. You will hear it in Mission 5.</p>
+      </li>
+      <li>
+        <h3>Pedal and volume buttons</h3>
+        <p><strong>Pedal:</strong> one side to 3.3 V, the other side to GPIO3, and a 10 k&Omega; resistor from GPIO3 to GND.</p>
+        <p><strong>Volume up and down:</strong> each button between its pin (GPIO2 for up, GPIO8 for down) and GND, with a 10 k&Omega; resistor from the pin to 3.3 V.</p>
+        <p class="check-line">GPIO3 reads 0 V at rest and 3.3 V while you press the pedal. GPIO2 and GPIO8 read 3.3 V at rest and 0 V while their button is pressed.</p>
+      </li>
+      <li>
+        <h3>Level converter and the three status lights</h3>
+        <p>Connect the converter's LV to the board's 3V3 pin, HV to the 5 V line, and both GND pins to ground. Then connect channel 1 from GPIO7 to the first status LED, with a 2.2 k&Omega; resistor from HV1 to 5 V. Chain the three WS2818 LEDs (DOUT to DIN) and power them from 5 V.</p>
+        <p class="check-line">LV reads 3.3 V and HV reads 5 V. At power-up the three LEDs show red, then green, then blue.</p>
+      </li>
+      <li>
+        <h3>The cable to the other gate (RS-485 module)</h3>
+        <p>Power the module from 5 V and join its ground. Connect its DI and RO pins through converter channels 2 and 3 (see the list below). Leave the A and B terminals free: they go to the other gate in Mission 6.</p>
+      </li>
+      <li>
+        <h3>Battery check</h3>
+        <p>From the switched 12 V: a 100 k&Omega; resistor to a middle point, from the middle point a 20 k&Omega; resistor to GND, a 100 nF capacitor across the 20 k&Omega;, and the middle point to GPIO0.</p>
+        <p class="check-line">with a full 12.6 V battery the middle point reads about 2.1 V. Never connect more than about 16 V to this divider.</p>
+      </li>
+      <li>
+        <h3>The magnet switch, last</h3>
+        <p>Connect GPIO4 to the MOSFET module's input, with a pull-down resistor so the magnet is never held by a floating pin. The MOSFET switches the 12 V magnet to ground. Fit the flyback diode across the magnet's coil, with the stripe (cathode) to +12 V.</p>
+        <div class="note warn">
+          <b>Leave the magnet disconnected for now</b>
+          <p>On the bench, a 12 V lamp makes a good stand-in. Check that your MOSFET module switches fully from a 3.3 V signal.</p>
+        </div>
+      </li>
+      <li>
+        <h3>Power path</h3>
+        <p>USB-C or a 12 V supply charges the 12 V battery. The power switch makes the &ldquo;switched 12 V&rdquo;. That feeds the MOSFET and a 12 V to 5 V step-down, which makes the 5 V line. Join all the grounds.</p>
+        <figure class="diagram">
+          <img src="site/img/power.svg" alt="Power path: USB-C and a 12 V supply feed the charger and the battery. The switch makes the switched 12 V line, which feeds the MOSFET and magnet, the 12 V to 5 V step-down and the battery divider." width="900" height="400" loading="lazy">
+          <figcaption>How power flows through one gate controller.</figcaption>
+        </figure>
+      </li>
+    </ol>
+
+    <details class="more">
+      <summary>Show every wire as a list</summary>
+      <div class="inner">
+        <div class="scroll"><table class="wires">
+          <tr><th>What it does</th><th>Pin</th><th>Wiring</th></tr>
+          <tr><td>Battery voltage</td><td>GPIO0</td><td>Divider from the switched 12 V: 100 k&Omega; on top, 20 k&Omega; to GND, 100 nF across the 20 k&Omega;</td></tr>
+          <tr><td>RS-485 DI</td><td>GPIO1</td><td>Through level converter channel 2</td></tr>
+          <tr><td>Volume up</td><td>GPIO2</td><td>Button to GND, 10 k&Omega; pull-up to 3.3 V</td></tr>
+          <tr><td>Foot switch</td><td>GPIO3</td><td>High = pressed, external 10 k&Omega; pull-down</td></tr>
+          <tr><td>MOSFET input</td><td>GPIO4</td><td>Direct. High = gate held, low = gate drops. Add a pull-down.</td></tr>
+          <tr><td>Audio BCLK, LRC, DIN</td><td>GPIO5, GPIO6, GPIO10</td><td>Direct to the amplifier</td></tr>
+          <tr><td>Status LED data</td><td>GPIO7</td><td>Through level converter channel 1</td></tr>
+          <tr><td>Volume down</td><td>GPIO8</td><td>Button to GND, 10 k&Omega; pull-up to 3.3 V</td></tr>
+          <tr><td>RS-485 RO</td><td>GPIO20</td><td>Through level converter channel 3</td></tr>
+          <tr><td>RS-485 DE and RE</td><td>GPIO21</td><td>Optional, only for modules that do not switch direction by themselves. Through channel 4. This needs a software setting that this page cannot change: see the <a href="gate-wiring.html">engineers' page</a>.</td></tr>
+        </table></div>
+        <div class="scroll"><table class="wires">
+          <tr><th>Converter channel</th><th>3.3 V side</th><th>5 V side</th></tr>
+          <tr><td>1</td><td>GPIO7</td><td>First status LED data, with 2.2 k&Omega; from HV1 to 5 V</td></tr>
+          <tr><td>2</td><td>GPIO1</td><td>RS-485 module DI</td></tr>
+          <tr><td>3</td><td>GPIO20</td><td>RS-485 module RO</td></tr>
+          <tr><td>4</td><td>GPIO21</td><td>RS-485 module DE and RE (optional)</td></tr>
+        </table></div>
+        <div class="note warn"><b>Boot pins</b><p>GPIO2 and GPIO8 (the volume buttons) affect how the board starts. Do not hold a volume button while you switch on or restart.</p></div>
+      </div>
+    </details>
+
+    <div class="donebox">
+      <h3>You are done when&hellip;</h3>
+      <ul class="ticks" id="m4-done">
+        <li><label><input type="checkbox"><span>The board runs from USB and its 3V3 pin reads 3.3 V</span></label></li>
+        <li><label><input type="checkbox"><span>The amplifier is powered, and BCLK, LRC and DIN go to GPIO5, GPIO6 and GPIO10</span></label></li>
+        <li><label><input type="checkbox"><span>The pedal and both volume buttons read as expected</span></label></li>
+        <li><label><input type="checkbox"><span>The three status LEDs show red, green, blue at power-up</span></label></li>
+        <li><label><input type="checkbox"><span>The RS-485 module is wired, with A and B left free</span></label></li>
+        <li><label><input type="checkbox"><span>The battery divider reads about 2.1 V at 12.6 V</span></label></li>
+        <li><label><input type="checkbox"><span>The MOSFET has a pull-down and a flyback diode, and the magnet is <strong>not</strong> connected</span></label></li>
+      </ul>
+    </div>
+  </div>
+</section>
+</div>
+
+<!-- ================= MISSION 5 ================= -->
+<div class="wrap">
+<section class="mission m5" id="m5">
+  <div class="mission-head">
+    <span class="badge" aria-hidden="true">5</span>
+    <div><span class="small">Mission 5</span><h2>Wake up the gate controller</h2></div>
+  </div>
+  <div class="mission-body">
+    <p class="intro">You will listen to the speaker first, then install the real software and sounds, then tell the gate controller which light is its own. This is called <strong>pairing</strong>.</p>
+    <ul class="pills"><li>Do it twice: once per gate</li><li>You need: USB-C cable, the light's address from Mission 3</li></ul>
+
+    <div class="note stop">
+      <b>Keep the magnet unplugged</b>
+      <p>Installing software restarts the board, and the gate drops whenever the magnet loses power. Also unplug the step-down's 5 V wire from the 5V pin while USB-C is connected.</p>
+    </div>
+
+    <ol class="steps">
+      <li>
+        <h3>Plug in the gate controller</h3>
+        <p>Connect the USB-C cable between the gate controller and your computer.</p>
+      </li>
+      <li>
+        <h3>Test the speaker</h3>
+        <p>This installs a short test. It plays a beep, then the voices &ldquo;ready&rdquo;, &ldquo;go&rdquo; and &ldquo;master&rdquo;, then does it all again a little louder, from the quietest level up to the loudest. It starts by itself, a moment after the install ends. You do not need the buttons.</p>
+        <div class="install-wrap">
+          <esp-web-install-button manifest="firmware/gate-controller-test.json">
+            <button slot="activate" class="btn" type="button">Install the speaker test</button>
+            <span slot="unsupported">This browser cannot install software on boards. Please use Chrome or Edge on a computer.</span>
+            <span slot="not-allowed">Installing only works on a secure (https) page.</span>
+          </esp-web-install-button>
+        </div>
+        <p>Listen for these:</p>
+        <ul>
+          <li>The very first level is quiet. You may hear little until level 2 or 3.</li>
+          <li>The beep should be steady and clean, and each level should be louder than the one before.</li>
+          <li>Note any level where it crackles, hums or restarts. That points to the amplifier or its power supply.</li>
+        </ul>
+        <div class="note">
+          <b>If the install does not start</b>
+          <p>Hold the <b>BOOT</b> button on the board, tap <b>RESET</b>, let go of <b>BOOT</b>, and click the install button again.</p>
+        </div>
+      </li>
+      <li>
+        <h3>Install the real gate controller</h3>
+        <p>This puts the real software and the voice sounds on the board. It takes a little while, so keep the cable plugged in. If you already paired the board before, the pairing stays.</p>
+        <div class="install-wrap">
+          <esp-web-install-button manifest="firmware/gate-controller.json">
+            <button slot="activate" class="btn big" type="button">Install the gate controller</button>
+            <span slot="unsupported">This browser cannot install software on boards. Please use Chrome or Edge on a computer.</span>
+            <span slot="not-allowed">Installing only works on a secure (https) page.</span>
+          </esp-web-install-button>
+        </div>
+      </li>
+      <li>
+        <h3>Pair it with its light indicator</h3>
+        <p>The light indicator must be switched on and close by. Pick the gate, check the address, and click Pair.</p>
+        <div class="tool needs-serial">
+          <h4>Which gate is this controller for?</h4>
+          <div class="chips" role="radiogroup" aria-label="Which gate is this controller for?">
+            <label><input type="radio" name="pair-gate" value="1" checked><span>Gate 1</span></label>
+            <label><input type="radio" name="pair-gate" value="2"><span>Gate 2</span></label>
+          </div>
+          <label class="field">
+            <span>Address of this gate's light</span>
+            <input type="text" data-pair-address placeholder="AA:BB:CC:DD:EE:FF" autocomplete="off" spellcheck="false" maxlength="17" inputmode="text">
+          </label>
+          <p>It is filled in for you if you read it in Mission 3. Otherwise type it from the sticker.</p>
+          <button class="btn" type="button" data-pair>Pair</button>
+          <div class="status" data-pair-status role="status" aria-live="polite"></div>
+        </div>
+        <p class="unsupported">Pairing needs Chrome or Edge on a computer.</p>
+        <p><strong>Mix-ups matter.</strong> Each gate controller must get the address of the light at <em>its own</em> gate. If you swap them, the wrong light runs at the start.</p>
+      </li>
+      <li>
+        <h3>Try it on the bench</h3>
+        <p>With the light indicator switched on, the magnet unplugged and a 12 V lamp on the magnet's output, hold the pedal for half a second. You should see and hear:</p>
+        <ul>
+          <li>The voice says &ldquo;ready&rdquo; (about five seconds), then there is a random pause of two to six seconds.</li>
+          <li>The voice says &ldquo;go&rdquo;, the lamp goes off (the magnet would let go), and the four rings run red, yellow, yellow, green.</li>
+          <li>Four seconds later the lamp comes back on. The rings turn off five seconds after green.</li>
+          <li>Let go of the pedal before you try again.</li>
+        </ul>
+        <div class="note warn">
+          <b>The lamp does the opposite?</b>
+          <p>If the lamp is off at rest and lights up at &ldquo;go&rdquo;, your switch module works the other way round. Fixing that means changing a setting in the software and building it again, which this page cannot do. The <a href="gate-flash.html">engineers' page</a> explains how, or choose a module that turns on when it gets a signal.</p>
+        </div>
+        <details class="more">
+          <summary>What do the three small status lights mean?</summary>
+          <div class="inner">
+            <ul class="legend">
+              <li><b>Light 1 (battery)</b><span><span class="dot g"></span>green, <span class="dot y"></span>yellow or <span class="dot r"></span>red by battery level; <span class="dot p"></span>purple if no battery is connected</span></li>
+              <li><b>Light 2 (light indicator)</b><span><span class="dot g"></span>green when paired and answering; <span class="dot r"></span>red when not paired or not answering</span></li>
+              <li><b>Light 3 (gate)</b><span><span class="dot p"></span>purple just after power-up; <span class="dot y"></span>yellow ready but the other gate is not heard (normal with one gate); <span class="dot g"></span>green ready and the other gate answers; <span class="dot w"></span>white this gate started the run; <span class="dot b"></span>blue it is following the other gate</span></li>
+            </ul>
+          </div>
+        </details>
+      </li>
+    </ol>
+
+    <p>Do the whole mission again for the second gate controller and choose <b>Gate 2</b>.</p>
+
+    <div class="donebox">
+      <h3>You are done when&hellip;</h3>
+      <ul class="ticks" id="m5-done">
+        <li><label><input type="checkbox"><span>I heard the beep and all three voices, and each level was louder than the last</span></label></li>
+        <li><label><input type="checkbox"><span>The real gate controller software is installed</span></label></li>
+        <li><label><input type="checkbox"><span>Pairing worked and light 2 is green</span></label></li>
+        <li><label><input type="checkbox"><span>A half-second pedal hold plays &ldquo;ready&rdquo;, waits, plays &ldquo;go&rdquo; and the rings run red, yellow, yellow, green</span></label></li>
+        <li><label><input type="checkbox"><span>The stand-in lamp goes off at &ldquo;go&rdquo; and comes back about four seconds later</span></label></li>
+        <li><label><input type="checkbox"><span>I did all of this for both gates</span></label></li>
+      </ul>
+    </div>
+  </div>
+</section>
+</div>
+
+<!-- ================= MISSION 6 ================= -->
+<div class="wrap">
+<section class="mission m6" id="m6">
+  <div class="mission-head">
+    <span class="badge" aria-hidden="true">6</span>
+    <div><span class="small">Mission 6</span><h2>Put it together and test</h2></div>
+  </div>
+  <div class="mission-body">
+    <p class="intro">Link the two gates, connect the magnets and run the first start. Do all of it with <strong>nobody on the gate</strong>.</p>
+
+    <ol class="steps">
+      <li>
+        <h3>Link the two gate controllers</h3>
+        <p>Run a twisted pair of wires between the two RS-485 modules: <strong>A to A</strong> and <strong>B to B</strong>. If the gates never hear each other, swap the two wires, because module labels differ. If it is unreliable, add a ground wire between the modules.</p>
+        <p class="check-line">power both gate controllers. Light 3 on each turns green when it hears the other gate.</p>
+      </li>
+      <li>
+        <h3>Power everything</h3>
+        <p>Fit each gate controller's battery, switch and step-down converter as in the Mission 4 picture. Give each light indicator its own 5 V supply of 3 A or more, with the 3.3 V regulator for the ESP-01. Remember: unplug the step-down from the board's 5V pin whenever USB-C is connected.</p>
+      </li>
+      <li>
+        <h3>Connect the magnets</h3>
+        <div class="note stop">
+          <b>This is the dangerous step</b>
+          <ul>
+            <li>Once the magnet is connected, <strong>the gate drops</strong> whenever the controller loses power or restarts. That includes installing software and switching on.</li>
+            <li>Make sure the gate cannot hurt anybody when it falls. Keep people away, and use a mechanical lock or prop if you can.</li>
+            <li>Switch the controller on <em>before</em> you rely on the magnet to hold.</li>
+          </ul>
+        </div>
+        <p>Switch everything off. Connect the magnet to the MOSFET output and the switched 12 V, with the flyback diode across the coil. Switch the gate controller on and wait until its three status lights finish their start-up colors. The magnet should hold the gate. If the gate is <em>released</em> while the controller is idle, your switch works the wrong way round (see the note in Mission 5).</p>
+      </li>
+      <li>
+        <h3>The first start across both gates</h3>
+        <p>Hold the pedal at either gate for half a second. You should see:</p>
+        <ul>
+          <li>Both gates say &ldquo;ready&rdquo; at the same time.</li>
+          <li>After the same random pause, both gates drop together and both lights run red, yellow, yellow, green.</li>
+          <li>Four seconds later both magnets hold again.</li>
+        </ul>
+        <p>Then try the other gate's pedal. The next start can come from either side. Let go of the pedal before you start again.</p>
+        <div class="note warn">
+          <b>Press only one pedal at a time</b>
+          <p>If both pedals are pressed in exactly the same instant, the two gates can end up dropping apart. In the computer simulation the gap was up to about four seconds in the worst case. This is a known limit that has not been fixed. <a href="simulation.html#tie">See the numbers</a>.</p>
+        </div>
+      </li>
+      <li>
+        <h3>Test it properly</h3>
+        <p>Work through this list with no rider. Your ticks are remembered in this browser.</p>
+        <div class="donebox" style="margin-top:12px">
+          <ul class="ticks" id="m6-final">
+            <li><label><input type="checkbox"><span>A half-second pedal hold at gate 1 starts both gates</span></label></li>
+            <li><label><input type="checkbox"><span>The same from gate 2</span></label></li>
+            <li><label><input type="checkbox"><span>A quick tap (under half a second) starts nothing</span></label></li>
+            <li><label><input type="checkbox"><span>Each light runs red, yellow, yellow, green, and turns off about five seconds after green</span></label></li>
+            <li><label><input type="checkbox"><span>The voices are loud and clear at the gate, outdoors</span></label></li>
+            <li><label><input type="checkbox"><span>I filmed both gates in slow motion, and they drop at the same moment (a phone at 120 or 240 frames per second shows a gap of 8 or 4 milliseconds per frame)</span></label></li>
+            <li><label><input type="checkbox"><span>The magnets hold again about four seconds after &ldquo;go&rdquo;</span></label></li>
+            <li><label><input type="checkbox"><span>When I unplug the cable between the gates, each pedal starts only its own gate. When I plug it back in, they work together again</span></label></li>
+            <li><label><input type="checkbox"><span>50 starts in a row, from both pedals, with no restart, no missed light and no stuck gate</span></label></li>
+            <li><label><input type="checkbox"><span>I decided what protection the gate needs (for example a mechanical lock) for when the controller is off or restarting, before any rider uses it</span></label></li>
+          </ul>
+        </div>
+        <p>This is a hobby build. Passing this list means you tested the things this guide knows about. It does not make the gate certified or safe for riders. The <a href="testing.html">full test list for engineers</a> goes further, with battery calibration and more.</p>
+      </li>
+    </ol>
+
+    <div class="donebox">
+      <h3>You are done when&hellip;</h3>
+      <ul class="ticks" id="m6-done">
+        <li><label><input type="checkbox"><span>Light 3 is green on both gate controllers</span></label></li>
+        <li><label><input type="checkbox"><span>A pedal hold at either gate starts both gates and both lights</span></label></li>
+        <li><label><input type="checkbox"><span>I worked through the test list above</span></label></li>
+      </ul>
+    </div>
+  </div>
+</section>
+</div>
+
+<!-- ================= TROUBLESHOOTING ================= -->
+<section class="block" id="help">
+  <div class="wrap">
+    <h2>Something went wrong?</h2>
+    <p class="lead">Most problems are a cable, a wire in the wrong place, or another program holding the USB port.</p>
+
+    <details class="more">
+      <summary>The install button says my browser is not supported</summary>
+      <div class="inner"><p>Installing works only in Google Chrome or Microsoft Edge on a computer, on a secure (https) page. Safari, Firefox and phones cannot do it.</p></div>
+    </details>
+    <details class="more">
+      <summary>My board does not show up in the list</summary>
+      <div class="inner"><ul>
+        <li>Try another USB cable. Many cables only charge and carry no data.</li>
+        <li>Plug straight into the computer, not through a hub.</li>
+        <li>For the USB adapter, you may need its driver (CH340, CP210x or FTDI), depending on your computer.</li>
+        <li>Close other programs that use USB serial ports: the Arduino or PlatformIO serial monitor, other browser tabs. Only one program can use a port at a time.</li>
+      </ul></div>
+    </details>
+    <details class="more">
+      <summary>The install window says &ldquo;connecting&rdquo; and nothing happens</summary>
+      <div class="inner"><ul>
+        <li><strong>Light indicator:</strong> the flash jumper (GPIO0 to GND) must be closed <em>before</em> you switch the light on or tap RST. Check that TX and RX are not swapped, and that the ESP-01 is powered from its regulator.</li>
+        <li><strong>Gate controller:</strong> hold <b>BOOT</b>, tap <b>RESET</b>, let go of <b>BOOT</b>, then click install again.</li>
+      </ul></div>
+    </details>
+    <details class="more">
+      <summary>The light is installed but the rings stay dark</summary>
+      <div class="inner"><ul>
+        <li>Is the flash jumper open again? A closed jumper keeps the ESP-01 waiting for software.</li>
+        <li>Do the rings have 5 V and GND? Are they chained DOUT to DIN, with the 330 &Omega; resistor going to ring 1's DIN?</li>
+        <li>The rings only light up on &ldquo;go&rdquo;, except for a quick test when the light starts.</li>
+        <li>If they flicker or show wrong colors, see the note at the end of Mission 2.</li>
+      </ul></div>
+    </details>
+    <details class="more">
+      <summary>The address reader hears nothing</summary>
+      <div class="inner"><ul>
+        <li>The light only tells its address while it starts. After you click the button, tap RST to GND, or switch the light off and on.</li>
+        <li>The flash jumper must be open.</li>
+        <li>Check TX and RX: adapter TX goes to ESP-01 RX, and the other way round.</li>
+        <li>You can also read it in the install window: choose &ldquo;Logs &amp; Console&rdquo;, then restart the light. Look for a line that says <span class="mono">MAC</span> followed by the address.</li>
+      </ul></div>
+    </details>
+    <details class="more">
+      <summary>Pairing says the gate controller did not answer</summary>
+      <div class="inner"><ul>
+        <li>Pick the gate controller's port, not the USB adapter's.</li>
+        <li>The real gate controller software must be installed first (not only the speaker test).</li>
+        <li>Unplug the USB-C cable, plug it back in, and try again.</li>
+        <li>Close any other program that uses the port.</li>
+      </ul></div>
+    </details>
+    <details class="more">
+      <summary>Pairing worked but the light does not answer</summary>
+      <div class="inner"><ul>
+        <li>Is the light indicator switched on, finished its start-up test, and within radio range?</li>
+        <li>Is the address the one of <em>this</em> gate's light? Read it again in Mission 3.</li>
+        <li>Light 2 on the gate controller stays red until the light answers.</li>
+      </ul></div>
+    </details>
+    <details class="more">
+      <summary>The gate controller is silent, or says it cannot start</summary>
+      <div class="inner"><ul>
+        <li>Check the amplifier's power, the shared ground, and the three sound wires (BCLK to GPIO5, LRC to GPIO6, DIN to GPIO10).</li>
+        <li>Install the speaker test again. If the voices are missing, install the real gate controller again, because that also puts the sounds on the board.</li>
+        <li>With the volume at its lowest, a start still works but is silent. Press the volume-up button.</li>
+        <li>Hum or whine usually means two grounds that are not joined.</li>
+        <li>Crackling or restarts at high volume: the 5 V supply cannot keep up with the amplifier.</li>
+      </ul></div>
+    </details>
+    <details class="more">
+      <summary>The gate drops but the lights stay dark</summary>
+      <div class="inner"><p>The gate controller could not reach the light. Check that the light is on and near, and that the pairing address is its own. Pair again if unsure.</p></div>
+    </details>
+    <details class="more">
+      <summary>Words used on this page</summary>
+      <div class="inner"><ul>
+        <li><strong>Install</strong> (also called <em>flash</em>): copying the software onto a board.</li>
+        <li><strong>Address</strong> (also called <em>MAC address</em>): a code that identifies one board's radio.</li>
+        <li><strong>Pairing</strong>: telling a gate controller which light indicator belongs to it.</li>
+        <li><strong>Magnet</strong>: the 12 V electromagnet that holds the gate up while it has power.</li>
+      </ul></div>
+    </details>
+    <p>Still stuck? <a href="https://github.com/dviviantoro/bmx-gate/issues">Ask on GitHub</a>, and tell us which mission you are on and what the page showed.</p>
+  </div>
+</section>
+
+<footer class="site">
+  <div class="wrap">
+    <h2>For engineers</h2>
+    <p>Want the details? The <a href="engineers.html">technical guide</a> has the full wiring tables, how the start works, the simulation, command-line flashing and the complete test list.</p>
+    <div class="links">
+      <a href="engineers.html">Technical guide</a>
+      <a href="https://github.com/dviviantoro/bmx-gate">Source on GitHub</a>
+      <a href="https://github.com/dviviantoro/bmx-gate/blob/master/README.md">README</a>
+      <button class="link-btn" type="button" data-clear>Forget my ticks and saved addresses</button>
+    </div>
+    <p>The install buttons use <a href="https://github.com/esphome/esp-web-tools">ESP Web Tools</a> (Apache-2.0), copied into this site.</p>
+  </div>
+</footer>
+
 </body>
 </html>

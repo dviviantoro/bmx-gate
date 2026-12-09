@@ -79,6 +79,8 @@ a:hover { text-decoration-thickness: 2px; }
 }
 .brand { font-weight: 700; color: var(--ink); text-decoration: none; letter-spacing: 0.01em; }
 .brand span { color: var(--muted); font-weight: 500; }
+.to-simple { margin-left: auto; font-size: 14px; font-weight: 600; white-space: nowrap; }
+@media (max-width: 560px) { .brand span { display: none; } }
 .menu {
   display: none;
   font: inherit; font-size: 14px; font-weight: 600;

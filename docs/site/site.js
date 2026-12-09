@@ -6,7 +6,7 @@
 
   // The order of the guide. `step` is the number shown to the reader.
   var PAGES = [
-    { slug: "index", title: "Overview and flow", group: "Start here" },
+    { slug: "engineers", title: "Overview and flow", group: "Start here" },
     { slug: "materials", step: 1, title: "Materials and tools", group: "Prepare" },
     { slug: "software", step: 2, title: "Prepare your computer", group: "Prepare" },
     { slug: "simulation", step: 3, title: "Run the simulation", group: "Prepare" },
@@ -20,7 +20,7 @@
     { slug: "reference", title: "Reference and troubleshooting", group: "Reference" }
   ];
 
-  var here = document.body.getAttribute("data-page") || "index";
+  var here = document.body.getAttribute("data-page") || "engineers";
 
   function store(action, key, value) {
     try {
@@ -31,7 +31,7 @@
     return null;
   }
 
-  function href(slug) { return slug === "index" ? "index.html" : slug + ".html"; }
+  function href(slug) { return slug + ".html"; }
 
   // ----- side navigation -----
   function buildNav() {
@@ -53,7 +53,7 @@
       a.href = href(p.slug);
       var num = document.createElement("span");
       num.className = "num";
-      num.textContent = p.step ? String(p.step) : (p.slug === "index" ? "★" : "?");
+      num.textContent = p.step ? String(p.step) : (p.slug === "engineers" ? "★" : "?");
       var label = document.createElement("span");
       label.textContent = p.title;
       a.appendChild(num);

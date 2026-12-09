@@ -10,16 +10,23 @@
 </head>
 <body data-page="gate-audio">
 <header class="top">
-  <a class="brand" href="index.html">BMX Gate <span>build guide</span></a>
+  <a class="brand" href="engineers.html">BMX Gate <span>build guide for engineers</span></a>
+  <a class="to-simple" href="index.html">Simple guide</a>
   <button class="menu" type="button" aria-expanded="false" aria-controls="steps">Steps</button>
 </header>
 <div class="layout">
-<nav id="steps" aria-label="Steps"><a href="index.html">Guide home</a></nav>
+<nav id="steps" aria-label="Steps"><a href="engineers.html">Guide home</a></nav>
 <main>
 
 <p class="kicker">Step 7 of 10 · gate controller second</p>
 <h1>Gate controller: test the audio</h1>
 <p class="lead">A separate test firmware plays every sound at every volume, on its own. It needs only the DAC, amplifier and speaker. No buttons, no pedal and no other gate.</p>
+
+<div class="callout ok">
+  <span class="title">Prefer not to use PlatformIO?</span>
+  You can install the speaker test from the browser with a button, and read or set the MAC address there too:
+  see <a href="index.html#m5">Mission 5 of the simple guide</a> (Chrome or Edge).
+</div>
 
 <ul class="meta">
   <li><b>Needs:</b> step 6, stages 1 and 2 (the board and the audio)</li>
