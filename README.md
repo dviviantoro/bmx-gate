@@ -50,6 +50,15 @@ from the chip's MAC address and is printed at boot (`[BOOT] gate controller
 1a2b3c4d`). This choice is arbitrary but always the same for the same two
 controllers. A controller gives up its own start only before "go".
 
+**Known limit of a tie.** The one case where the controllers can fail to agree is
+both pedals reaching 0.5 s within the *same millisecond*. The first START messages
+can then collide, and because the repeats have no random pause they can collide
+every time. Each gate then runs on its own random delay, and the gates drop up to
+about 4 s apart. The simulation (`./tools/run_simulation.sh --runs 5000 --pedal
+both`) shows this in about 1 of 5 such exact ties. Pedals 1 ms apart never did it,
+but a tie that close can leave the gates up to about 80 ms apart. This comes from
+the simulation, not from hardware.
+
 **Other gate missing.** If the other controller does not confirm, the master runs
 its own gate alone. If the RS-485 cable is broken, each controller can still start
 its own gate, and the gates are then **not** synchronized.
@@ -188,6 +197,7 @@ pio run -e check_point -t upload               # for both check points
 
 pio device monitor                             # serial log, 115200 baud
 ./tools/run_host_tests.sh                      # logic checks, no hardware needed
+./tools/run_simulation.sh                      # one start of both gates, as a timeline
 ```
 
 ### Testing the audio output
@@ -471,6 +481,8 @@ Read these before putting riders on the gate.
   watchdog reset would itself drop the gate.
 - **Either pedal starts both gates.** Anyone at either pedal can start a run, and
   the other gate drops too. There is no abort once a run has started.
+- **Two pedals in the same millisecond can leave the gates seconds apart.** See
+  "Known limit of a tie" above.
 - **If the RS-485 link fails, the gates are not synchronized.** Each controller
   then starts its own gate from its own pedal. LED 3 turns yellow when the other
   gate is not heard.
@@ -534,6 +546,6 @@ lib/tm1637_display/     driver for the 4-digit 7-segment display
 lib/wav_file/           WAV header reader for the gate controller and its audio test
 assets/                 source audio (MP3)
 data/                   audio as flashed to the gate controller (WAV)
-tools/                  convert_audio.sh, run_host_tests.sh and the checks behind it
+tools/                  convert_audio.sh, run_host_tests.sh, run_simulation.sh and the code behind them
 docs/                   wiring diagrams (PNG, with editable SVG) and module photos
 ```
