@@ -41,12 +41,8 @@
 
   <li>
     <strong>Get the code</strong>
-    <pre class="cmd"><code>git clone -b production-restructure https://github.com/dviviantoro/bmx-gate.git
+    <pre class="cmd"><code>git clone https://github.com/dviviantoro/bmx-gate.git
 cd bmx-gate</code></pre>
-    <div class="callout note">
-      The firmware lives on the <code>production-restructure</code> branch until it is merged into <code>master</code>.
-      If it has been merged by the time you read this, drop the <code>-b production-restructure</code> part.
-    </div>
   </li>
 
   <li>
@@ -80,14 +76,14 @@ gate_controller  SUCCESS   00:01:09.302</code></pre>
 <h2 id="done">Done when</h2>
 <ul class="check">
   <li><label><input type="checkbox"><span><code>pio --version</code> prints a version</span></label></li>
-  <li><label><input type="checkbox"><span>The code is on your computer, on the right branch</span></label></li>
+  <li><label><input type="checkbox"><span>The code is on your computer (the <code>bmx-gate</code> folder)</span></label></li>
   <li><label><input type="checkbox"><span><code>pio run -e light_indicator -e gate_controller</code> ends with two <code>SUCCESS</code> lines</span></label></li>
   <li><label><input type="checkbox"><span><code>c++ --version</code> prints a version</span></label></li>
 </ul>
 <p class="progress"></p>
 
 <div class="pager"></div>
-<footer class="site">BMX Gate build guide · <a href="https://github.com/dviviantoro/bmx-gate">source on GitHub</a> · <a href="https://github.com/dviviantoro/bmx-gate/blob/production-restructure/README.md">README</a></footer>
+<footer class="site">BMX Gate build guide · <a href="https://github.com/dviviantoro/bmx-gate">source on GitHub</a> · <a href="https://github.com/dviviantoro/bmx-gate/blob/master/README.md">README</a></footer>
 </main>
 </div>
 </body>
