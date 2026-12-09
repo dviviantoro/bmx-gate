@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Step 9 · Put the two gates together · BMX Gate build guide</title>
+<meta name="description" content="Build the second gate set, link the two gate controllers with RS-485, connect the magnets and run the first two-gate start.">
+<link rel="stylesheet" href="site/style.css">
+<script src="site/site.js" defer></script>
+</head>
+<body data-page="integration">
+<header class="top">
+  <a class="brand" href="index.html">BMX Gate <span>build guide</span></a>
+  <button class="menu" type="button" aria-expanded="false" aria-controls="steps">Steps</button>
+</header>
+<div class="layout">
+<nav id="steps" aria-label="Steps"><a href="index.html">Guide home</a></nav>
+<main>
+
+<p class="kicker">Step 9 of 10 · finish</p>
+<h1>Put the two gates together</h1>
+<p class="lead">Build the second gate set, link the two gate controllers, connect the magnets and run the first start across both gates.</p>
+
+<ul class="meta">
+  <li><b>Needs:</b> steps 4 to 8 done for <em>both</em> gates</li>
+</ul>
+
+<h2 id="second">1. Build the second gate set</h2>
+<p>Repeat steps <a href="light-wiring.html">4</a> to <a href="gate-flash.html">8</a> for the second gate. The firmware is identical. Only the MAC address you type is different.</p>
+
+<div class="table-wrap"><table>
+  <thead><tr><th>Gate</th><th>Gate controller</th><th>Its light indicator's MAC (from step 5)</th></tr></thead>
+  <tbody>
+    <tr><td>Left / first</td><td>ID printed at boot: ____________</td><td>Write the address here: ____________________</td></tr>
+    <tr><td>Right / second</td><td>ID printed at boot: ____________</td><td>Write the address here: ____________________</td></tr>
+  </tbody>
+</table></div>
+
+<div class="callout warn">
+  <span class="title">Pair each controller with its own light</span>
+  Gate controller on the left gate must get the MAC of the light on the left gate, and likewise on the right. Mixing them up makes the wrong light run.
+  Nothing in the firmware knows "left" or "right", so label the hardware: put the gate controller's ID and its light's MAC on matching stickers.
+</div>
+
+<h2 id="rs485">2. Link the two controllers with RS-485</h2>
+<p>Run a twisted pair between the two RS-485 modules:</p>
+<ul>
+  <li><strong>A to A</strong> and <strong>B to B</strong>.</li>
+  <li>If the other gate is never heard, swap the two wires. Module labels vary.</li>
+  <li>If it is unreliable, add a ground wire between the two modules, and for a long cable put a 120 Ω resistor across A and B at each end. This is general RS-485 practice, not something tested here.</li>
+</ul>
+
+<p>With both controllers powered, watch LED 3 and the serial monitor:</p>
+<div class="table-wrap"><table>
+  <thead><tr><th>Gate LED 3</th><th>Meaning</th></tr></thead>
+  <tbody>
+    <tr><td><span class="dot green"></span>Green</td><td>Ready, the other gate answers. This is what you want.</td></tr>
+    <tr><td><span class="dot yellow"></span>Yellow</td><td>Ready, but the other gate is <strong>not</strong> heard.</td></tr>
+    <tr><td><span class="dot purple"></span>Purple</td><td>Just powered up, nothing heard yet.</td></tr>
+  </tbody>
+</table></div>
+<pre class="out" data-label="Serial monitor"><code>[BUS] other gate answering</code></pre>
+
+<div class="callout note">
+  <span class="title">A gate that cannot play its sounds stays silent on the bus</span>
+  If one controller reports <code>audio unavailable</code>, the other shows it as "not heard" on purpose. Fix that controller's audio first.
+</div>
+
+<h2 id="power">3. Power</h2>
+<p>Fit each gate controller into its power path (<a href="gate-wiring.html#build">step 6, stage 8</a>): battery, switch, 12 V → 5 V stepdown to the 5 V rail, and the switched 12 V to the MOSFET. Give each light indicator its own 5 V supply of 3 A or more, with the 3.3 V regulator for the ESP-01.</p>
+<ul>
+  <li>Disconnect the stepdown from the board's 5V pin whenever USB-C is plugged in.</li>
+  <li>Check the battery voltage reading before you trust the LED: see <a href="testing.html#battery">the calibration in step 10</a>.</li>
+</ul>
+
+<h2 id="magnet">4. Connect the magnets</h2>
+<div class="callout stop">
+  <span class="title">This is the dangerous step</span>
+  Once the magnet is connected, <strong>the gate drops whenever the controller loses power or resets</strong>, including during a firmware upload and at power-up.
+  Make sure the gate cannot hurt anyone when it falls: nobody near it, and a mechanical lock or prop if you can fit one.
+  Power the controller on <em>before</em> you rely on the magnet to hold.
+</div>
+
+<ol class="proc">
+  <li><strong>Power everything off.</strong> Connect the magnet to the MOSFET output and the switched 12 V, with the flyback diode across the coil.</li>
+  <li><strong>Power the gate controller on</strong> and wait until the three status LEDs have finished their start-up colors. The magnet should energize and hold.</li>
+  <li><strong>Check the polarity.</strong> If the gate is released while the controller is idle, your driver is inverted. Swap <code>GATE_HOLD_LEVEL</code> and <code>GATE_DROP_LEVEL</code> in <code>config.h</code> (see <a href="gate-flash.html#first-start">step 8</a>).</li>
+</ol>
+
+<h2 id="first">5. The first start across both gates</h2>
+<p>With no rider, hold the pedal at either gate for 0.5 s.</p>
+<ol>
+  <li>Both gates play the "ready" voice, at the same time.</li>
+  <li>After the same random pause, both gates drop together and both lights run red, yellow, yellow, green.</li>
+  <li>After 4 s both magnets hold again.</li>
+</ol>
+
+<div class="table-wrap"><table>
+  <thead><tr><th>Serial monitor</th><th>On the controller whose pedal was held</th><th>On the other controller</th></tr></thead>
+  <tbody>
+    <tr><td>Start</td><td><code>[FOOT] held 500 ms, this controller starts the run</code></td><td><code>[RUN] following the other gate's start</code></td></tr>
+    <tr><td>Both</td><td colspan="2"><code>[RUN] ready voice, then random delay … ms</code> then <code>[RUN] GO</code>, <code>[ESP-NOW] go delivered</code>, <code>[RUN] finished, gate held again</code></td></tr>
+    <tr><td>LED 3 while running</td><td><span class="dot white"></span>white (this gate started it)</td><td><span class="dot blue"></span>blue (following)</td></tr>
+  </tbody>
+</table></div>
+
+<p>Then start again from the <em>other</em> gate's pedal. The next run can start from either side. Release the pedal first: it must be released before it can start a new run.</p>
+
+<h2 id="done">Done when</h2>
+<ul class="check">
+  <li><label><input type="checkbox"><span>Both gate sets are built, flashed and paired, each controller with its own light</span></label></li>
+  <li><label><input type="checkbox"><span>LED 3 is green on both controllers</span></label></li>
+  <li><label><input type="checkbox"><span>The magnets hold after power-up, with the polarity right</span></label></li>
+  <li><label><input type="checkbox"><span>A pedal hold at gate 1 starts both gates, and both lights run</span></label></li>
+  <li><label><input type="checkbox"><span>A pedal hold at gate 2 does the same</span></label></li>
+</ul>
+<p class="progress"></p>
+
+<div class="pager"></div>
+<footer class="site">BMX Gate build guide · <a href="https://github.com/dviviantoro/bmx-gate">source on GitHub</a> · <a href="https://github.com/dviviantoro/bmx-gate/blob/production-restructure/README.md">README</a></footer>
+</main>
+</div>
+</body>
+</html>

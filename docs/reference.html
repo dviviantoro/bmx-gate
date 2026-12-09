@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reference and troubleshooting · BMX Gate build guide</title>
+<meta name="description" content="Pins, commands, serial messages, LED colors, settings, troubleshooting and safety notes for the BMX gate controller and light indicator.">
+<link rel="stylesheet" href="site/style.css">
+<script src="site/site.js" defer></script>
+</head>
+<body data-page="reference">
+<header class="top">
+  <a class="brand" href="index.html">BMX Gate <span>build guide</span></a>
+  <button class="menu" type="button" aria-expanded="false" aria-controls="steps">Steps</button>
+</header>
+<div class="layout">
+<nav id="steps" aria-label="Steps"><a href="index.html">Guide home</a></nav>
+<main>
+
+<p class="kicker">Reference</p>
+<h1>Reference and troubleshooting</h1>
+<p class="lead">Look-up tables for when you are partway through a build.</p>
+
+<p>On this page: <a href="#commands">commands</a> · <a href="#pins">pins</a> · <a href="#leds">LED colors</a> · <a href="#logs">serial messages</a> · <a href="#config">settings</a> · <a href="#troubleshooting">troubleshooting</a> · <a href="#safety">safety</a> · <a href="#glossary">glossary</a></p>
+
+<h2 id="commands">Commands</h2>
+<div class="table-wrap"><table>
+  <thead><tr><th>Task</th><th>Command</th></tr></thead>
+  <tbody>
+    <tr><td>Build both firmwares</td><td><code>pio run -e light_indicator -e gate_controller</code></td></tr>
+    <tr><td>List serial ports</td><td><code>pio device list</code></td></tr>
+    <tr><td>Flash the light indicator</td><td><code>pio run -e light_indicator -t upload</code> (GPIO0 to GND at power-up)</td></tr>
+    <tr><td>Serial monitor, light indicator</td><td><code>pio device monitor -e light_indicator</code></td></tr>
+    <tr><td>Upload the sounds</td><td><code>pio run -e gate_controller -t uploadfs</code></td></tr>
+    <tr><td>Flash the gate controller</td><td><code>pio run -e gate_controller -t upload</code></td></tr>
+    <tr><td>Serial monitor, gate controller</td><td><code>pio device monitor -e gate_controller</code></td></tr>
+    <tr><td>Audio test firmware</td><td><code>pio run -e gate_controller_test -t uploadfs</code> then <code>-t upload</code></td></tr>
+    <tr><td>Logic checks on the computer</td><td><code>./tools/run_host_tests.sh</code></td></tr>
+    <tr><td>Start simulation</td><td><code>./tools/run_simulation.sh</code></td></tr>
+    <tr><td>Convert replacement sounds</td><td><code>tools/convert_audio.sh</code> (needs <code>ffmpeg</code>), then <code>-t uploadfs</code></td></tr>
+  </tbody>
+</table></div>
+<p>Typed in the <strong>gate controller's</strong> serial monitor:</p>
+<div class="table-wrap"><table>
+  <thead><tr><th>Type</th><th>Does</th></tr></thead>
+  <tbody>
+    <tr><td><code>pair AA:BB:CC:11:22:33</code></td><td>Saves that light indicator as this gate's light</td></tr>
+    <tr><td><code>peer</code></td><td>Shows the saved address</td></tr>
+    <tr><td><code>unpair</code></td><td>Forgets the address</td></tr>
+  </tbody>
+</table></div>
+
+<h2 id="pins">Pins</h2>
+<h3>Gate controller (ESP32-C3 Super Mini)</h3>
+<div class="table-wrap"><table>
+  <thead><tr><th>Pin</th><th>Signal</th><th>Setting in <code>config.h</code></th></tr></thead>
+  <tbody>
+    <tr><td>GPIO0</td><td>Battery voltage (ADC)</td><td><code>BAT_ADC_PIN</code></td></tr>
+    <tr><td>GPIO1</td><td>RS-485 DI, through converter channel 2</td><td><code>TX_485</code></td></tr>
+    <tr><td>GPIO2</td><td>Volume up button</td><td><code>VOL_UP_PIN</code></td></tr>
+    <tr><td>GPIO3</td><td>Foot switch</td><td><code>FOOT_PIN</code></td></tr>
+    <tr><td>GPIO4</td><td>MOSFET gate</td><td><code>SWITCH_PIN</code></td></tr>
+    <tr><td>GPIO5</td><td>I2S BCLK</td><td><code>I2S_BCLK</code></td></tr>
+    <tr><td>GPIO6</td><td>I2S LRC</td><td><code>I2S_LRC</code></td></tr>
+    <tr><td>GPIO7</td><td>Status LED data, through converter channel 1</td><td><code>STATUS_LED_PIN</code></td></tr>
+    <tr><td>GPIO8</td><td>Volume down button</td><td><code>VOL_DOWN_PIN</code></td></tr>
+    <tr><td>GPIO10</td><td>I2S DIN</td><td><code>I2S_DIN</code></td></tr>
+    <tr><td>GPIO20</td><td>RS-485 RO, through converter channel 3</td><td><code>RX_485</code></td></tr>
+    <tr><td>GPIO21</td><td>RS-485 DE + RE (optional), converter channel 4</td><td><code>DE_485</code></td></tr>
+  </tbody>
+</table></div>
+<h3>Light indicator (ESP-01)</h3>
+<div class="table-wrap"><table>
+  <thead><tr><th>Pin</th><th>Signal</th></tr></thead>
+  <tbody>
+    <tr><td>GPIO2</td><td>LED data, to converter LV1 (<code>NEO_PIN</code> in <code>src/light_indicator/config.h</code>)</td></tr>
+    <tr><td>EN, RST, GPIO0</td><td>Each 10 kΩ to 3.3 V</td></tr>
+    <tr><td>TX, RX</td><td>USB-to-serial adapter, 115200 baud</td></tr>
+  </tbody>
+</table></div>
+
+<h2 id="leds">LED colors</h2>
+<p>The three status LEDs on the gate controller. At boot they show red, green, blue.</p>
+<div class="table-wrap"><table>
+  <thead><tr><th>Color</th><th>LED 1: battery</th><th>LED 2: light indicator</th><th>LED 3: gate</th></tr></thead>
+  <tbody>
+    <tr><td><span class="dot green"></span>Green</td><td>11.4 V or more</td><td>answering</td><td>ready, the other gate answers</td></tr>
+    <tr><td><span class="dot yellow"></span>Yellow</td><td>10.8 V or more</td><td></td><td>ready, the other gate is <strong>not</strong> heard</td></tr>
+    <tr><td><span class="dot red"></span>Red</td><td>10.2 V or more</td><td><strong>not</strong> answering, or not paired</td><td></td></tr>
+    <tr><td>Blinking red</td><td>below 10.2 V</td><td></td><td>audio fault, starts disabled</td></tr>
+    <tr><td><span class="dot white"></span>White</td><td></td><td></td><td>this gate started the run</td></tr>
+    <tr><td><span class="dot blue"></span>Blue</td><td></td><td></td><td>following the other gate's start</td></tr>
+    <tr><td><span class="dot purple"></span>Purple</td><td>no reading (below 5 V)</td><td>not checked yet</td><td>just powered up, nothing heard yet</td></tr>
+  </tbody>
+</table></div>
+<p>The light indicator's rings: ring 1 <span class="dot red"></span>red, rings 2 and 3 <span class="dot yellow"></span>yellow, ring 4 <span class="dot green"></span>green, lit 0.1 s apart at "go", off 5 s after green.</p>
+
+<h2 id="logs">Serial messages</h2>
+<div class="table-wrap"><table>
+  <thead><tr><th>Message</th><th>Meaning</th></tr></thead>
+  <tbody>
+    <tr><td><code>[BOOT] light indicator, MAC …</code></td><td>Light indicator is up. This address is what you pair with.</td></tr>
+    <tr><td><code>[BOOT] gate controller &lt;id&gt;, MAC …, volume n/10</code></td><td>Gate controller is up. The ID breaks a tie between two pedals.</td></tr>
+    <tr><td><code>[AUDIO] ready</code></td><td>Sounds found, speaker output started.</td></tr>
+    <tr><td><code>[BOOT] audio unavailable, starts are DISABLED</code></td><td>A sound is missing or unreadable.</td></tr>
+    <tr><td><code>[PAIR] …</code></td><td>Pairing state, or help for the pair command.</td></tr>
+    <tr><td><code>[ESP-NOW] light indicator connected / not answering</code></td><td>Whether the paired light answers its radio pings.</td></tr>
+    <tr><td><code>[BUS] other gate answering / not heard</code></td><td>Whether the other controller is heard on RS-485.</td></tr>
+    <tr><td><code>[FOOT] held 500 ms, this controller starts the run</code></td><td>This pedal started the run.</td></tr>
+    <tr><td><code>[RUN] following the other gate's start</code></td><td>The other gate started the run.</td></tr>
+    <tr><td><code>[RUN] yielding to the other gate's start</code></td><td>Both pedals were held, and the other gate has the lower ID.</td></tr>
+    <tr><td><code>[RUN] ready voice, then random delay … ms</code></td><td>The ready voice plays, then this pause.</td></tr>
+    <tr><td><code>[RUN] GO</code></td><td>The gate was released.</td></tr>
+    <tr><td><code>[ESP-NOW] go delivered / FAILED</code></td><td>Whether the light indicator acknowledged the "go" packet.</td></tr>
+    <tr><td><code>[RUN] finished, gate held again</code></td><td>The magnet is energized again.</td></tr>
+    <tr><td><code>[BATTERY] n.nn V</code></td><td>Logged every 30 s.</td></tr>
+    <tr><td><code>[VOLUME] n/10</code></td><td>A volume button was pressed.</td></tr>
+  </tbody>
+</table></div>
+
+<h2 id="config">Settings you may change</h2>
+<p>Edit <a href="https://github.com/dviviantoro/bmx-gate/blob/production-restructure/src/gate_controller/config.h"><code>src/gate_controller/config.h</code></a> or <a href="https://github.com/dviviantoro/bmx-gate/blob/production-restructure/src/light_indicator/config.h"><code>src/light_indicator/config.h</code></a>, then flash again.</p>
+<div class="table-wrap"><table>
+  <thead><tr><th>Setting</th><th>Default</th><th>What it does</th></tr></thead>
+  <tbody>
+    <tr><td><code>GATE_HOLD_LEVEL</code> / <code>GATE_DROP_LEVEL</code></td><td>HIGH / LOW</td><td>MOSFET polarity. Swap them if your driver is inverted.</td></tr>
+    <tr><td><code>GATE_DROP_MS</code></td><td>4000</td><td>How long the magnet stays released after "go".</td></tr>
+    <tr><td><code>FOOT_HOLD_MS</code></td><td>500</td><td>How long the pedal must be held to start a run.</td></tr>
+    <tr><td><code>VOLUME_DEFAULT</code> / <code>VOLUME_MAX</code></td><td>7 / 10</td><td>Starting volume and highest level.</td></tr>
+    <tr><td><code>DE_485</code></td><td>off</td><td>Enable only for an RS-485 module without automatic direction.</td></tr>
+    <tr><td><code>STATUS_LED_ORDER</code></td><td>NEO_GRB</td><td>Change to <code>NEO_RGB</code> if red and green are swapped.</td></tr>
+    <tr><td><code>BAT_CALIBRATION</code></td><td>1.000</td><td>Multimeter volts ÷ logged volts, applied to the reading.</td></tr>
+    <tr><td><code>BAT_GOOD_V</code> / <code>BAT_MEDIUM_V</code> / <code>BAT_LOW_V</code></td><td>11.4 / 10.8 / 10.2</td><td>Battery LED thresholds, for a 3S lithium-ion pack.</td></tr>
+    <tr><td><code>LED_ORDER</code> (light indicator)</td><td>NEO_GRB</td><td>Change to <code>NEO_RGB</code> if red and green rings look swapped.</td></tr>
+    <tr><td><code>LED_BRIGHTNESS</code> (light indicator)</td><td>100 of 255</td><td>Ring brightness.</td></tr>
+    <tr><td><code>LIGHT_STEP_MS</code> / <code>LIGHT_HOLD_MS</code></td><td>100 / 5000</td><td>Time between rings, and how long the light stays on after green.</td></tr>
+  </tbody>
+</table></div>
+<p>The random pause (2 to 6 s) is fixed in <code>lib/gate_protocol</code>, because both controllers must agree on it.</p>
+
+<h2 id="troubleshooting">Troubleshooting</h2>
+<div class="table-wrap"><table>
+  <thead><tr><th>Symptom</th><th>Likely cause and fix</th></tr></thead>
+  <tbody>
+    <tr><td>ESP-01 upload fails, <code>Failed to connect</code></td><td>GPIO0 not held to GND at power-up or reset; TX and RX swapped; the ESP-01 is powered from the adapter instead of the regulator.</td></tr>
+    <tr><td>ESP-01 prints unreadable characters</td><td>Wrong monitor speed (use 115200), or just the boot-ROM text that comes at a different speed. The lines after it should be readable.</td></tr>
+    <tr><td>ESP32-C3 upload will not start</td><td>Hold BOOT, press and release RESET, release BOOT. Try another USB-C cable (some only charge). Make sure the stepdown is not powering the 5V pin.</td></tr>
+    <tr><td>No serial output from the ESP32-C3</td><td>Output only appears while a monitor is open. Open the monitor, then press RESET. Type <code>peer</code> to see the pairing line again.</td></tr>
+    <tr><td><code>[AUDIO] … missing</code> or <code>not 16 kHz mono 16-bit WAV</code></td><td>Run <code>-t uploadfs</code>. Replacement sounds must be 16 kHz mono 16-bit WAV (<code>tools/convert_audio.sh</code>).</td></tr>
+    <tr><td>LED 3 blinks red; starts do nothing</td><td>Audio fault. The log says which sound.</td></tr>
+    <tr><td>Log is fine but no sound</td><td>Volume is 0; amplifier or DAC unpowered; ground not shared; I2S wires on the wrong pins; speaker.</td></tr>
+    <tr><td>Crackle or reset at high volume</td><td>The 5 V supply sags at the amplifier's peaks. Use a stronger supply or thicker wires.</td></tr>
+    <tr><td>Rings stay dark</td><td>5 V and ground at the rings; chain direction (DOUT to DIN); HV1 to ring 1 DIN; LV and HV on the converter; GPIO2 must have no pull-down.</td></tr>
+    <tr><td>Rings flicker or show wrong colors</td><td>Add the 2.2 kΩ pull-up and a short data wire; use a 74AHCT125 instead of the converter channel; set <code>LED_ORDER</code> if red and green are swapped.</td></tr>
+    <tr><td>Gate drops but the light stays dark</td><td>LED 2 red: not paired, wrong MAC, light off or out of range. Run <code>peer</code>, then <code>pair</code> again with the MAC printed by the light. <code>go FAILED</code> in the log means no acknowledgement.</td></tr>
+    <tr><td>LED 3 stays yellow with both controllers on</td><td>RS-485 A and B swapped; no common ground; other controller off or in audio fault (it stays silent on purpose); wrong baud (115200).</td></tr>
+    <tr><td>The two gates drop apart</td><td>Lost RS-485 messages: each one delays the second gate by 80 ms (<a href="simulation.html#loss">step 3</a>). Or both pedals pressed in the same millisecond (<a href="simulation.html#tie">limit</a>). Or the two magnets release at different speeds: measure with video (<a href="testing.html#sync">step 10</a>).</td></tr>
+    <tr><td>Gate is released when idle</td><td>MOSFET polarity: swap <code>GATE_HOLD_LEVEL</code> and <code>GATE_DROP_LEVEL</code>. Or the gate pull-down is missing.</td></tr>
+    <tr><td>Reset when the gate fires</td><td>Supply sag from the magnet's switching or inrush. Check the battery, the stepdown rating, wire thickness, and that the flyback diode is fitted the right way round.</td></tr>
+    <tr><td>Board will not start</td><td>You held a volume button (GPIO2 or GPIO8) while powering up. Release and power-cycle.</td></tr>
+    <tr><td>Battery reading is wrong</td><td>Calibrate with <code>BAT_CALIBRATION</code> (<a href="testing.html#battery">step 10</a>). Check the divider values: 100k on top, 20k to ground.</td></tr>
+    <tr><td>Pairing was lost</td><td>A full flash erase clears it. Run <code>pair</code> again.</td></tr>
+  </tbody>
+</table></div>
+
+<h2 id="safety">Safety and known limits</h2>
+<ul>
+  <li><strong>The gate drops when the magnet loses power.</strong> That includes a flat battery, a reset, a crash, a firmware upload and the moment of power-up. Treat the gate as unsafe to load unless the controller has finished booting, or add a mechanical lock. The firmware has no loop watchdog, because with this wiring a watchdog reset would itself drop the gate.</li>
+  <li><strong>Either pedal starts both gates.</strong> Anyone at either pedal can start a run, and the other gate drops too. There is no abort once a run has started.</li>
+  <li><strong>If the RS-485 link fails, the gates are not synchronized.</strong> Each controller then starts its own gate from its own pedal. LED 3 turns yellow.</li>
+  <li><strong>Two pedals in the same millisecond can leave the gates seconds apart.</strong> See <a href="simulation.html#tie">step 3</a>.</li>
+  <li><strong>No retry on the light.</strong> If the "go" packet is lost, the gate still drops and the light stays dark. LED 2 shows the link state but does not block a start.</li>
+  <li><strong>RS-485 messages have no checksum.</strong> Format, sender and delay range are checked.</li>
+  <li><strong>ESP-NOW is not encrypted or authenticated.</strong> Someone nearby with an ESP board could trigger a light indicator. They cannot drop a gate this way.</li>
+  <li><strong>A low battery does not block starts.</strong> LED 1 only warns. A battery that runs flat drops the gate.</li>
+  <li><strong>Pairing needs a computer.</strong> The address can only be changed over USB.</li>
+  <li><strong>Nothing here has been tested on hardware yet.</strong> The simulation and the logic checks run on a computer.</li>
+</ul>
+
+<h2 id="glossary">Glossary</h2>
+<div class="table-wrap"><table>
+  <thead><tr><th>Term</th><th>Meaning</th></tr></thead>
+  <tbody>
+    <tr><td>MAC address</td><td>The six-pair address of a radio, like <span class="mac">AA:BB:CC:11:22:33</span>. Each board has its own. The gate controller needs its light indicator's.</td></tr>
+    <tr><td>ESP-NOW</td><td>A short-message radio link between ESP boards. The gate controller uses it to send "go" to its light indicator.</td></tr>
+    <tr><td>RS-485</td><td>A two-wire (A and B) serial link that works over long cables. The two gate controllers use it to agree on a start.</td></tr>
+    <tr><td>Master</td><td>For one run, the controller whose pedal was held. It picks the random pause. Every controller can be master.</td></tr>
+    <tr><td>MOSFET</td><td>The electronic switch that powers the magnet. The controller turns it on to hold the gate and off to drop it.</td></tr>
+    <tr><td>Level converter</td><td>A board that connects 3.3 V and 5 V signals safely. Used for the LED data and the RS-485 module.</td></tr>
+    <tr><td>Pairing</td><td>Typing a light indicator's MAC into a gate controller, once, so the controller sends "go" to that light only.</td></tr>
+  </tbody>
+</table></div>
+
+<div class="pager"></div>
+<footer class="site">BMX Gate build guide · <a href="https://github.com/dviviantoro/bmx-gate">source on GitHub</a> · <a href="https://github.com/dviviantoro/bmx-gate/blob/production-restructure/README.md">README</a></footer>
+</main>
+</div>
+</body>
+</html>

@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Step 1 · Materials and tools · BMX Gate build guide</title>
+<meta name="description" content="Parts list for two BMX start gates: gate controller and light indicator, with quantities, notes and tools.">
+<link rel="stylesheet" href="site/style.css">
+<script src="site/site.js" defer></script>
+</head>
+<body data-page="materials">
+<header class="top">
+  <a class="brand" href="index.html">BMX Gate <span>build guide</span></a>
+  <button class="menu" type="button" aria-expanded="false" aria-controls="steps">Steps</button>
+</header>
+<div class="layout">
+<nav id="steps" aria-label="Steps"><a href="index.html">Guide home</a></nav>
+<main>
+
+<p class="kicker">Step 1 of 10</p>
+<h1>Materials and tools</h1>
+<p class="lead">The quantities below are for a complete start system: <strong>two gates</strong>, each with one gate controller and one light indicator.</p>
+
+<div class="callout note">
+  <span class="title">About part choices</span>
+  The firmware fixes the boards (ESP32-C3 Super Mini and ESP-01) and the signals, not the exact brand of every module.
+  Where this page suggests a type of part, it is a reasonable choice, not something this project has tested.
+</div>
+
+<h2 id="gate">Gate controller (one per gate)</h2>
+
+<div class="table-wrap"><table>
+  <thead><tr><th>Part</th><th class="n">Per gate</th><th class="n">Two gates</th><th>Notes</th></tr></thead>
+  <tbody>
+    <tr><td>ESP32-C3 Super Mini board</td><td class="n">1</td><td class="n">2</td><td>With USB-C. The project builds it with the <code>lolin_c3_mini</code> profile.</td></tr>
+    <tr><td>4-channel logic level converter, 3.3 V ↔ 5 V</td><td class="n">1</td><td class="n">2</td><td>The BSS138-type board shown below. Used for the status LEDs and the RS-485 module.</td></tr>
+    <tr><td>RS-485 module, 5 V</td><td class="n">1</td><td class="n">2</td><td>One with <strong>automatic direction control</strong> is easiest. Otherwise one more converter channel drives its DE and RE pins.</td></tr>
+    <tr><td>I2S audio DAC with amplifier, and a speaker</td><td class="n">1 set</td><td class="n">2 sets</td><td>3.3 V logic, standard I2S (BCLK, LRC, DIN). An I2S amplifier board such as the MAX98357A is one example of the type (unverified with this firmware).</td></tr>
+    <tr><td>Logic-level N-channel MOSFET module</td><td class="n">1</td><td class="n">2</td><td>Must switch fully from a 3.3 V signal and carry your magnet's current.</td></tr>
+    <tr><td>12 V magnetic switch (electromagnet) for the gate</td><td class="n">1</td><td class="n">2</td><td>Whatever holds your gate. Check its coil current against the MOSFET.</td></tr>
+    <tr><td>Flyback diode</td><td class="n">1</td><td class="n">2</td><td>Across the magnet coil. Rated above the coil current.</td></tr>
+    <tr><td>Foot switch (pedal)</td><td class="n">1</td><td class="n">2</td><td>Closes a contact when pressed.</td></tr>
+    <tr><td>Push buttons</td><td class="n">2</td><td class="n">4</td><td>Volume up and volume down.</td></tr>
+    <tr><td>WS2818 addressable RGB LEDs</td><td class="n">3</td><td class="n">6</td><td>The status indicator: battery, light link, gate. 5 V type assumed.</td></tr>
+    <tr><td>12 V battery, 3S lithium-ion</td><td class="n">1</td><td class="n">2</td><td>The battery thresholds assume 3S (12.6 V full).</td></tr>
+    <tr><td>Charger, 5 V → 12 V, suited to the battery</td><td class="n">1</td><td class="n">2</td><td>The block diagram charges the battery from USB-C or a 12 V supply.</td></tr>
+    <tr><td>Stepdown (buck) converter, 12 V → 5 V</td><td class="n">1 to 2</td><td class="n">2 to 4</td><td>One feeds the 5 V rail from the switched 12 V. A second is needed if you charge from a 12 V supply. 2 A or more is a safe size (assumption).</td></tr>
+    <tr><td>Power switch</td><td class="n">1</td><td class="n">2</td><td>Makes the "switched 12 V".</td></tr>
+    <tr><td>Resistor 10 kΩ</td><td class="n">4</td><td class="n">8</td><td>Pedal pull-down, two button pull-ups, MOSFET gate pull-down.</td></tr>
+    <tr><td>Resistor 100 kΩ and 20 kΩ</td><td class="n">1 + 1</td><td class="n">2 + 2</td><td>Battery voltage divider.</td></tr>
+    <tr><td>Resistor 2.2 kΩ</td><td class="n">1</td><td class="n">2</td><td>Pull-up on the LED data line.</td></tr>
+    <tr><td>Capacitor 100 nF</td><td class="n">1</td><td class="n">2</td><td>Across the 20 kΩ of the divider.</td></tr>
+  </tbody>
+</table></div>
+
+<figure>
+  <img class="photo" src="images/logic-level-converter.png" alt="4-channel logic level converter board, HV pins on top and LV pins on the bottom" width="320">
+  <figcaption>The 4-channel logic level converter both devices use. Photo supplied for this project.</figcaption>
+</figure>
+
+<h2 id="light">Light indicator (one per gate)</h2>
+
+<div class="table-wrap"><table>
+  <thead><tr><th>Part</th><th class="n">Per gate</th><th class="n">Two gates</th><th>Notes</th></tr></thead>
+  <tbody>
+    <tr><td>ESP-01 (ESP8266) module</td><td class="n">1</td><td class="n">2</td><td>The 8-pin module with the printed antenna.</td></tr>
+    <tr><td>3.3 V regulator, 500 mA or more</td><td class="n">1</td><td class="n">2</td><td>An AMS1117-3.3 module is a common choice (assumption). Powers the ESP-01 and the level converter.</td></tr>
+    <tr><td>4-channel logic level converter</td><td class="n">1</td><td class="n">2</td><td>Only channel 1 is used.</td></tr>
+    <tr><td>WS2818 12-LED rings</td><td class="n">4</td><td class="n">8</td><td>48 LEDs in total per light. <strong>Check the voltage rating:</strong> the wiring assumes 5 V rings.</td></tr>
+    <tr><td>5 V power supply, 3 A or more</td><td class="n">1</td><td class="n">2</td><td>For the rings, the converter and the regulator.</td></tr>
+    <tr><td>Capacitor 1000 µF, 10 V or more</td><td class="n">1</td><td class="n">2</td><td>Close to ring 1, across 5 V and ground.</td></tr>
+    <tr><td>Resistor 10 kΩ</td><td class="n">3</td><td class="n">6</td><td>Pull-ups for EN, RST and GPIO0.</td></tr>
+    <tr><td>Resistor 2.2 kΩ and 330 Ω</td><td class="n">1 + 1</td><td class="n">2 + 2</td><td>LED data line: pull-up to 5 V and series resistor to ring 1.</td></tr>
+    <tr><td>Jumper or push button</td><td class="n">1</td><td class="n">2</td><td>Between GPIO0 and ground, to enter flash mode.</td></tr>
+  </tbody>
+</table></div>
+
+<h2 id="shared">For the whole build</h2>
+
+<div class="table-wrap"><table>
+  <thead><tr><th>Item</th><th>Notes</th></tr></thead>
+  <tbody>
+    <tr><td>USB-to-serial adapter, <strong>3.3 V logic</strong></td><td>Flashes the ESP-01 and shows its log. One is enough for both lights. A CH340, CP2102 or FTDI adapter works.</td></tr>
+    <tr><td>USB-C cable that carries data</td><td>Some cables only charge. The gate controller is flashed over USB-C.</td></tr>
+    <tr><td>Computer with PlatformIO</td><td>Step 2.</td></tr>
+    <tr><td>Multimeter</td><td>For the voltage checks in every wiring step.</td></tr>
+    <tr><td>Soldering iron, solder, hookup wire, heat shrink</td><td>Perfboard or a breadboard for the first bench build.</td></tr>
+    <tr><td>Stickers or a marker</td><td>To write each light indicator's MAC address on its case.</td></tr>
+    <tr><td>Enclosures, cable for the RS-485 link between gates</td><td>A twisted pair works for RS-485.</td></tr>
+    <tr><td>Phone with slow-motion video (optional)</td><td>To check that the two gates drop together, in <a href="testing.html">step 10</a>.</td></tr>
+    <tr><td><code>ffmpeg</code> (optional)</td><td>Only if you change the sound files.</td></tr>
+  </tbody>
+</table></div>
+
+<h2 id="before-you-buy">Check before you buy</h2>
+<ul>
+  <li><strong>Ring and LED voltage.</strong> The diagrams assume 5 V rings and 5 V status LEDs. A 12 V ring needs different wiring.</li>
+  <li><strong>The magnet.</strong> Its coil current decides the MOSFET and the 12 V supply you need. The firmware does not know about it.</li>
+  <li><strong>The RS-485 module's logic level.</strong> The wiring assumes a 5 V module and uses the level converter to keep its 5 V output off the ESP32-C3.</li>
+  <li><strong>Board pin labels.</strong> Suppliers print different labels on the ESP32-C3 Super Mini. Step 6 uses GPIO numbers, so check them against your board.</li>
+</ul>
+
+<div class="pager"></div>
+<footer class="site">BMX Gate build guide · <a href="https://github.com/dviviantoro/bmx-gate">source on GitHub</a> · <a href="https://github.com/dviviantoro/bmx-gate/blob/production-restructure/README.md">README</a></footer>
+</main>
+</div>
+</body>
+</html>

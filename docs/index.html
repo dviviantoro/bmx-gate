@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BMX Gate build guide: from parts to a working start gate</title>
+<meta name="description" content="Step-by-step guide to building a BMX start gate: two gate controllers (ESP32-C3) and two light indicators (ESP-01), with materials, wiring, simulation, flashing and testing.">
+<link rel="stylesheet" href="site/style.css">
+<script src="site/site.js" defer></script>
+</head>
+<body data-page="index">
+<header class="top">
+  <a class="brand" href="index.html">BMX Gate <span>build guide</span></a>
+  <button class="menu" type="button" aria-expanded="false" aria-controls="steps">Steps</button>
+</header>
+<div class="layout">
+<nav id="steps" aria-label="Steps"><a href="index.html">Guide home</a></nav>
+<main>
+
+<p class="kicker">Build guide</p>
+<h1>Build a BMX start gate, step by step</h1>
+<p class="lead">Two gate controllers drop two gates together. Each gate has its own light indicator that counts red, yellow, yellow, green. This guide takes you from the parts list to a tested system.</p>
+
+<div class="callout warn">
+  <span class="title">Where this stands</span>
+  The firmware builds, and its start logic runs correctly in a simulation on a computer (step 3).
+  It has <strong>not been run on real hardware yet</strong>. Step 10 is where you find out. Wherever this guide says
+  <em>unverified</em>, it is an assumption you should check on your own bench.
+</div>
+
+<div class="callout stop">
+  <span class="title">Read this before you build</span>
+  The gate <strong>drops whenever the magnet loses power</strong>: a flat battery, a reset, a crash, a firmware upload, even the moment of power-up.
+  Keep people clear of the gate while you build and test, and do not put a rider on it until you have worked through
+  <a href="testing.html">step 10</a> and the <a href="reference.html#safety">safety notes</a>.
+</div>
+
+<h2 id="what">What you will build</h2>
+
+<figure>
+  <img src="site/img/system.svg" alt="Two gate controllers joined by an RS-485 link. Each gate controller talks by radio to its own light indicator and connects to a foot switch, volume buttons, a speaker and a magnet." width="900" height="440">
+  <figcaption>The whole system. Build one gate set first, then repeat it for the second gate.</figcaption>
+</figure>
+
+<div class="table-wrap"><table>
+  <thead><tr><th>Device</th><th>Board</th><th>What it does</th></tr></thead>
+  <tbody>
+    <tr><td><strong>Gate controller</strong> (×2)</td><td>ESP32-C3 Super Mini</td><td>Reads the foot switch, plays the voice and sounds, releases the magnet so the gate drops, and tells its light indicator to start. Talks to the other controller over RS-485.</td></tr>
+    <tr><td><strong>Light indicator</strong> (×2)</td><td>ESP-01 (ESP8266)</td><td>Receives "go" by radio (ESP-NOW) and lights four 12-LED rings: red, yellow, yellow, green.</td></tr>
+  </tbody>
+</table></div>
+
+<p>All gate controllers run the same firmware, and so do all light indicators. Nothing is numbered. <strong>Whichever pedal you hold for 0.5 s starts both gates.</strong></p>
+
+<h2 id="flow">The flow</h2>
+<p>Follow the steps in this order. The one rule that matters: <strong>flash the light indicator first</strong>, because its address is needed to set up the gate controller.</p>
+
+<ol class="flow">
+  <li class="phase">Prepare</li>
+  <li><a class="card" href="materials.html"><span class="badge">1</span><span><span class="what">Materials and tools</span><span class="why">Buy or gather the parts for two gates.</span></span></a></li>
+  <li><a class="card" href="software.html"><span class="badge">2</span><span><span class="what">Prepare your computer</span><span class="why">Install PlatformIO, get the code, check that it builds.</span></span></a></li>
+  <li><a class="card" href="simulation.html"><span class="badge">3</span><span><span class="what">Run the simulation</span><span class="why">See a start play out on screen before you wire anything.</span></span></a></li>
+
+  <li class="phase">Light indicator first</li>
+  <li><a class="card" href="light-wiring.html"><span class="badge">4</span><span><span class="what">Light indicator: wire it</span><span class="why">ESP-01, 3.3 V supply, level converter, four rings.</span></span></a></li>
+  <li><a class="card" href="light-flash.html"><span class="badge">5</span><span><span class="what">Light indicator: flash it and note its MAC</span><span class="why">The board prints its address at boot.</span></span></a></li>
+  <li class="handoff">The MAC address from step 5 travels to step 8. <b>Write it down.</b></li>
+
+  <li class="phase">Gate controller second</li>
+  <li><a class="card" href="gate-wiring.html"><span class="badge">6</span><span><span class="what">Gate controller: wire it</span><span class="why">ESP32-C3, audio, buttons, level converter, RS-485, MOSFET.</span></span></a></li>
+  <li><a class="card" href="gate-audio.html"><span class="badge">7</span><span><span class="what">Gate controller: test the audio</span><span class="why">Every sound at every volume, with no buttons needed.</span></span></a></li>
+  <li><a class="card" href="gate-flash.html"><span class="badge">8</span><span><span class="what">Gate controller: flash it and pair it</span><span class="why">Upload the sounds and the firmware, then type the MAC from step 5.</span></span></a></li>
+
+  <li class="phase">Finish</li>
+  <li><a class="card" href="integration.html"><span class="badge">9</span><span><span class="what">Put the two gates together</span><span class="why">Repeat steps 4 to 8 for the second gate, link them with RS-485, connect the magnets.</span></span></a></li>
+  <li><a class="card" href="testing.html"><span class="badge">10</span><span><span class="what">Real testing</span><span class="why">Checklists to work through with no rider on the gate.</span></span></a></li>
+</ol>
+
+<h3 id="why-order">Why the light indicator comes first</h3>
+<p>A gate controller sends "go" to <em>one specific</em> light indicator, identified by its radio (MAC) address. The address is only known once the light indicator has been flashed and powered. So: flash the light indicator, read its MAC address, then flash the gate controller and type that address into it once. The gate controller remembers it through power cycles.</p>
+
+<h2 id="start">How a start works</h2>
+
+<figure>
+  <img src="site/img/timeline.svg" alt="Timeline of a start: the pedal is held 0.5 seconds, a START message goes over RS-485, both gates play the ready voice for 5.5 seconds, wait a random 2 to 6 seconds, then the gates are released for 4 seconds while the lights run red, yellow, yellow, green." width="900" height="290">
+</figure>
+
+<ol>
+  <li>Hold a pedal for <strong>0.5 s</strong>. That controller is the master of this run.</li>
+  <li>It picks a random wait of 2 to 6 s and sends it to the other controller over RS-485. The other controller confirms.</li>
+  <li>Both gates play the "ready" voice (5.5 s), then wait the random time.</li>
+  <li><strong>Go:</strong> both gates drop, both light indicators run red, yellow, yellow, green, and the "go" sound plays.</li>
+  <li>After 4 s the magnets are energized again. The light turns off 5 s after green.</li>
+</ol>
+
+<p>If both pedals are held at the same moment, the controller with the lower ID stays master. <a href="simulation.html#tie">Step 3</a> shows what happens, including a limit worth knowing about.</p>
+
+<div class="pager"></div>
+<footer class="site">BMX Gate build guide · <a href="https://github.com/dviviantoro/bmx-gate">source on GitHub</a> · <a href="https://github.com/dviviantoro/bmx-gate/blob/production-restructure/README.md">README</a></footer>
+</main>
+</div>
+</body>
+</html>

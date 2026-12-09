@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Step 8 · Gate controller: flash it and pair it · BMX Gate build guide</title>
+<meta name="description" content="Flash the gate controller firmware and sounds, pair it with its light indicator using the MAC address from step 5, and run the first start.">
+<link rel="stylesheet" href="site/style.css">
+<script src="site/site.js" defer></script>
+</head>
+<body data-page="gate-flash">
+<header class="top">
+  <a class="brand" href="index.html">BMX Gate <span>build guide</span></a>
+  <button class="menu" type="button" aria-expanded="false" aria-controls="steps">Steps</button>
+</header>
+<div class="layout">
+<nav id="steps" aria-label="Steps"><a href="index.html">Guide home</a></nav>
+<main>
+
+<p class="kicker">Step 8 of 10 · gate controller second</p>
+<h1>Gate controller: flash it and pair it</h1>
+<p class="lead">Put the real firmware on the gate controller, then tell it which light indicator is its own by typing the MAC address you noted in step 5.</p>
+
+<ul class="meta">
+  <li><b>Needs:</b> the MAC from <a href="light-flash.html#mac">step 5</a>, the light indicator powered and nearby, step 6 built</li>
+  <li><b>Do twice:</b> each gate controller pairs with its own light</li>
+</ul>
+
+<div class="callout warn">
+  <span class="title">Keep the magnet disconnected</span>
+  Uploading firmware resets the board, and the gate drops whenever the magnet loses power. Flash with the magnet disconnected and the stepdown's 5 V off the 5V pin.
+</div>
+
+<h2 id="flash">Flash it</h2>
+<ol class="proc">
+  <li>
+    <strong>Upload the sound files</strong>
+    <pre class="cmd"><code>pio run -e gate_controller -t uploadfs</code></pre>
+    <p>If you ran the audio test, the sounds are already on the board, and uploading them again does no harm.</p>
+  </li>
+  <li>
+    <strong>Upload the firmware</strong>
+    <pre class="cmd"><code>pio run -e gate_controller -t upload</code></pre>
+    <p>If the upload does not start, hold <strong>BOOT</strong>, press and release <strong>RESET</strong>, then release BOOT.</p>
+  </li>
+  <li>
+    <strong>Open the serial monitor</strong>
+    <pre class="cmd"><code>pio device monitor -e gate_controller</code></pre>
+    <pre class="out" data-label="Serial monitor, first boot"><code>[AUDIO] ready
+[PAIR] no light indicator yet. Type: pair AA:BB:CC:DD:EE:FF
+[BOOT] gate controller 1a2b3c4d, MAC 34:85:18:AA:BB:CC, volume 7/10
+[ESP-NOW] light indicator not answering</code></pre>
+    <p>The last line is expected: nothing is paired yet. The USB port only shows output while a monitor is open, so you may miss the first lines. Press RESET with the monitor open, or type <code>peer</code> to see the pairing status again. The long hex number after "gate controller" is this unit's ID. It is used to settle a tie when both pedals are pressed at once.</p>
+    <div class="callout warn">
+      <span class="title">If you see <code>audio unavailable, starts are DISABLED</code></span>
+      A sound file is missing or unreadable. The gate controller then refuses to start, because a gate must not drop without the "ready" voice. Run <code>-t uploadfs</code> again.
+    </div>
+  </li>
+</ol>
+
+<h2 id="pair">Pair it with its light indicator</h2>
+<div class="callout ok">
+  <span class="title">The hand-off</span>
+  This is where the MAC address from step 5 is used. The address is saved in the gate controller's flash. It survives power cycles and normal firmware uploads.
+</div>
+
+<ol class="proc">
+  <li>
+    <strong>Make sure the light indicator is powered</strong>
+    <p>It should be within radio range and have finished its start-up test.</p>
+  </li>
+  <li>
+    <strong>Type the pair command</strong>
+    <p>In the gate controller's serial monitor, type <code>pair</code>, a space, and the MAC from the sticker, then press Enter. Use <strong>your</strong> address:</p>
+    <pre class="cmd"><code>pair AA:BB:CC:11:22:33</code></pre>
+    <pre class="out" data-label="Serial monitor"><code>[PAIR] light indicator: AA:BB:CC:11:22:33
+[ESP-NOW] light indicator not answering
+[ESP-NOW] light indicator connected</code></pre>
+    <p>You may see "not answering" first. It only means no reply yet. "Connected" appears within a couple of seconds, once the light indicator has answered. If the command says <code>not a MAC address</code>, check the colons and that there are exactly six pairs of characters.</p>
+  </li>
+  <li>
+    <strong>Check the status LEDs</strong>
+    <div class="table-wrap"><table>
+      <thead><tr><th>LED</th><th>Meaning</th><th>Now you should see</th></tr></thead>
+      <tbody>
+        <tr><td>1</td><td>Battery</td><td>Green, yellow or red by voltage, <span class="dot purple"></span>purple if no battery is connected</td></tr>
+        <tr><td>2</td><td>Light indicator link</td><td><span class="dot green"></span>green once paired and answering. <span class="dot red"></span>Red means not paired or not answering.</td></tr>
+        <tr><td>3</td><td>Gate</td><td><span class="dot purple"></span>purple for the first 5 s, then <span class="dot yellow"></span>yellow: ready, but the <em>other</em> gate is not heard. That is normal with one gate.</td></tr>
+      </tbody>
+    </table></div>
+  </li>
+</ol>
+
+<h3 id="commands">Pairing commands</h3>
+<div class="table-wrap"><table>
+  <thead><tr><th>Type</th><th>Does</th></tr></thead>
+  <tbody>
+    <tr><td><code>pair AA:BB:CC:11:22:33</code></td><td>Saves that light indicator as this gate's light.</td></tr>
+    <tr><td><code>peer</code></td><td>Shows the saved address.</td></tr>
+    <tr><td><code>unpair</code></td><td>Forgets it. The gate still drops, but the light stays dark.</td></tr>
+  </tbody>
+</table></div>
+<p>A full flash erase (<code>pio run -t erase</code>) removes the saved address. Normal uploads keep it.</p>
+
+<h2 id="first-start">First start, on the bench</h2>
+<p>With the light indicator powered, the magnet disconnected and a 12 V lamp (or your multimeter) on the MOSFET output, hold the foot switch for 0.5 s.</p>
+
+<pre class="out" data-label="Serial monitor"><code>[FOOT] held 500 ms, this controller starts the run
+[RUN] ready voice, then random delay 3412 ms
+[RUN] GO
+[ESP-NOW] go delivered
+[RUN] finished, gate held again</code></pre>
+
+<ol>
+  <li>You hear the "ready" voice (5.5 s), then a random pause of 2 to 6 s.</li>
+  <li><strong>GO:</strong> you hear the "go" sound, the stand-in lamp goes <strong>off</strong> (magnet released) and the four rings run <span class="dot red"></span>red, <span class="dot yellow"></span>yellow, <span class="dot yellow"></span>yellow, <span class="dot green"></span>green.</li>
+  <li>After 4 s the lamp comes back <strong>on</strong> (magnet energized) and the log says <code>gate held again</code>. The rings turn off 5 s after green.</li>
+  <li>Release the pedal. It must be released before it can start another run.</li>
+</ol>
+
+<div class="callout warn">
+  <span class="title">Polarity check</span>
+  The firmware assumes HIGH on GPIO4 <em>holds</em> the gate and LOW drops it. If your lamp is off while idle and lights at GO, your driver is inverted: swap <code>GATE_HOLD_LEVEL</code> and <code>GATE_DROP_LEVEL</code> in <code>src/gate_controller/config.h</code>, flash again and repeat.
+</div>
+
+<div class="table-wrap"><table>
+  <thead><tr><th>If this happens</th><th>Likely cause and fix</th></tr></thead>
+  <tbody>
+    <tr><td>The gate drops but the rings stay dark and the log says <code>go FAILED</code></td><td>The light indicator did not answer. Check it is powered, near enough, and that the address you typed is its own (<code>peer</code>).</td></tr>
+    <tr><td><code>no light indicator paired, go not sent</code></td><td>Run <code>pair</code> with the MAC from step 5.</td></tr>
+    <tr><td>Nothing happens when you hold the pedal</td><td>Hold it a full 0.5 s. Check that GPIO3 goes HIGH while pressed. If a run just ended, release and press again. If the log said starts are disabled, fix the audio first.</td></tr>
+    <tr><td>LED 2 stays red</td><td>Not paired, the light indicator is off or out of range, or the wrong address was typed.</td></tr>
+  </tbody>
+</table></div>
+
+<h2 id="done">Done when</h2>
+<ul class="check">
+  <li><label><input type="checkbox"><span>The firmware and sounds are uploaded, and the log shows <code>[AUDIO] ready</code></span></label></li>
+  <li><label><input type="checkbox"><span><code>pair</code> accepted the address and LED 2 is green</span></label></li>
+  <li><label><input type="checkbox"><span>A pedal hold plays "ready", waits, plays "go", and the rings run red, yellow, yellow, green</span></label></li>
+  <li><label><input type="checkbox"><span>The stand-in lamp goes off at GO and comes back about 4 s later (or you flipped the polarity setting)</span></label></li>
+  <li><label><input type="checkbox"><span>After a power cycle, the log still shows the paired light indicator</span></label></li>
+</ul>
+<p class="progress"></p>
+
+<div class="callout ok">
+  <span class="title">One gate set is done</span>
+  You now have a complete gate set: one light indicator and one gate controller paired to it.
+  Next, build the second set the same way and join them in step 9.
+</div>
+
+<div class="pager"></div>
+<footer class="site">BMX Gate build guide · <a href="https://github.com/dviviantoro/bmx-gate">source on GitHub</a> · <a href="https://github.com/dviviantoro/bmx-gate/blob/production-restructure/README.md">README</a></footer>
+</main>
+</div>
+</body>
+</html>

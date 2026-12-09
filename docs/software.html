@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Step 2 · Prepare your computer · BMX Gate build guide</title>
+<meta name="description" content="Install PlatformIO, get the BMX gate code and check that all firmware builds before you touch any hardware.">
+<link rel="stylesheet" href="site/style.css">
+<script src="site/site.js" defer></script>
+</head>
+<body data-page="software">
+<header class="top">
+  <a class="brand" href="index.html">BMX Gate <span>build guide</span></a>
+  <button class="menu" type="button" aria-expanded="false" aria-controls="steps">Steps</button>
+</header>
+<div class="layout">
+<nav id="steps" aria-label="Steps"><a href="index.html">Guide home</a></nav>
+<main>
+
+<p class="kicker">Step 2 of 10</p>
+<h1>Prepare your computer</h1>
+<p class="lead">Install the tools, get the code and prove that it builds. No hardware is needed yet.</p>
+
+<ul class="meta">
+  <li><b>Needs:</b> internet, about 2 GB free disk</li>
+  <li><b>Note:</b> the first build downloads toolchains and takes several minutes</li>
+</ul>
+
+<ol class="proc">
+  <li>
+    <strong>Install PlatformIO</strong>
+    <p>Pick one. The commands in this guide use the command line, and both options give you the <code>pio</code> command.</p>
+    <ul>
+      <li><strong>VS Code:</strong> install the <em>PlatformIO IDE</em> extension. Open a terminal inside VS Code to use <code>pio</code>.</li>
+      <li><strong>Command line only:</strong> install Python 3, then:</li>
+    </ul>
+    <pre class="cmd"><code>pip install -U platformio</code></pre>
+    <p>Check it works:</p>
+    <pre class="cmd"><code>pio --version</code></pre>
+  </li>
+
+  <li>
+    <strong>Get the code</strong>
+    <pre class="cmd"><code>git clone -b production-restructure https://github.com/dviviantoro/bmx-gate.git
+cd bmx-gate</code></pre>
+    <div class="callout note">
+      The firmware lives on the <code>production-restructure</code> branch until it is merged into <code>master</code>.
+      If it has been merged by the time you read this, drop the <code>-b production-restructure</code> part.
+    </div>
+  </li>
+
+  <li>
+    <strong>Build the two firmwares this guide uses</strong>
+    <pre class="cmd"><code>pio run -e light_indicator -e gate_controller</code></pre>
+    <p>The first run downloads the ESP8266 and ESP32 toolchains and libraries. When it finishes, the table at the end should show <code>SUCCESS</code> for both.</p>
+    <pre class="out" data-label="Expected end of the output"><code>Environment      Status    Duration
+---------------  --------  ------------
+light_indicator  SUCCESS   00:00:50.810
+gate_controller  SUCCESS   00:01:09.302</code></pre>
+    <p>Your durations will differ. If either line says <code>FAILED</code>, read the lines above it: a missing network connection during the first download is the most common cause. Run the command again.</p>
+  </li>
+
+  <li>
+    <strong>Check the USB side</strong>
+    <ul>
+      <li>The <strong>ESP32-C3</strong> has native USB. Most computers need no driver.</li>
+      <li>The <strong>USB-to-serial adapter</strong> for the ESP-01 may need a driver on Windows or macOS (CH340, CP2102 and FTDI each have their own). Plug it in and list the ports:</li>
+    </ul>
+    <pre class="cmd"><code>pio device list</code></pre>
+    <p>Your adapter should appear as something like <code>/dev/cu.usbserial-…</code> (macOS), <code>/dev/ttyUSB0</code> (Linux) or <code>COM3</code> (Windows).</p>
+  </li>
+
+  <li>
+    <strong>Check you have a C++ compiler (for the simulation)</strong>
+    <p>Step 3 compiles a small program on your computer. It needs a C++17 compiler: Xcode Command Line Tools on macOS (<code>xcode-select --install</code>), <code>build-essential</code> on Linux, or WSL on Windows.</p>
+    <pre class="cmd"><code>c++ --version</code></pre>
+  </li>
+</ol>
+
+<h2 id="done">Done when</h2>
+<ul class="check">
+  <li><label><input type="checkbox"><span><code>pio --version</code> prints a version</span></label></li>
+  <li><label><input type="checkbox"><span>The code is on your computer, on the right branch</span></label></li>
+  <li><label><input type="checkbox"><span><code>pio run -e light_indicator -e gate_controller</code> ends with two <code>SUCCESS</code> lines</span></label></li>
+  <li><label><input type="checkbox"><span><code>c++ --version</code> prints a version</span></label></li>
+</ul>
+<p class="progress"></p>
+
+<div class="pager"></div>
+<footer class="site">BMX Gate build guide · <a href="https://github.com/dviviantoro/bmx-gate">source on GitHub</a> · <a href="https://github.com/dviviantoro/bmx-gate/blob/production-restructure/README.md">README</a></footer>
+</main>
+</div>
+</body>
+</html>
